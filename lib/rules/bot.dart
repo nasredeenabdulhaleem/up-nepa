@@ -51,7 +51,8 @@ void botThink(GameSim sim, SimInput input) {
   input
     ..moveX = mx
     ..moveY = my
-    ..aimAngle = null;
+    ..aimAngle = null
+    ..pick = sim.offer.isNotEmpty && !sim.picked ? 0 : null;
 }
 
 BotResult playBotRun(int seed, {double limitSeconds = 900, double dt = 1 / 60}) {

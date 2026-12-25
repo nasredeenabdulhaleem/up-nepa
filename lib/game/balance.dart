@@ -135,9 +135,55 @@ const double shakeUpNepaTime = 0.6;
 const double shakeHit = 5;
 const double shakeHitTime = 0.25;
 
+// ── Battery (shared numbers; the rest are in the battery section below) ─────
+/// With a flat battery the beam keeps this share of its length…
+const double batteryMinLength = 0.5;
+
+/// …and this share of its brightness. It never goes out.
+const double batteryMinBrightness = 0.45;
+
+// ── Upgrade choice ──────────────────────────────────────────────────────────
+/// Bright time left after an upgrade is picked.
+const double afterPickTime = 1.2;
+
 // ── Touch controls ──────────────────────────────────────────────────────────
 /// Drag this far (screen points) for full speed.
 const double stickRadius = 56;
 
 /// The aim thumb must move this far before it takes over the aim.
 const double aimDeadZone = 10;
+
+// ════════════════════════════════════════════════════════════════════════════
+// ENEMIES: Mosquitoes, Creeper, Big Shade, Wire Snake, and which nights they
+// appear on.
+// ════════════════════════════════════════════════════════════════════════════
+
+// (enemy numbers go here)
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// BOSS: The Transformer.
+// ════════════════════════════════════════════════════════════════════════════
+
+// (boss numbers go here)
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// UPGRADES
+// ════════════════════════════════════════════════════════════════════════════
+
+// (upgrade numbers go here)
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// BATTERY, PICKUPS AND THE GENERATOR
+// ════════════════════════════════════════════════════════════════════════════
+
+// (battery, pickup and generator numbers go here)
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// DEBUG DISPLAY
+// ════════════════════════════════════════════════════════════════════════════
+
+// (debug display numbers go here)

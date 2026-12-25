@@ -6,6 +6,12 @@ import 'package:flutter/painting.dart';
 
 import '../rules/sim.dart';
 import 'balance.dart' as b;
+import 'layers/boss_layer.dart';
+import 'layers/debug_layer.dart';
+import 'layers/enemy_layer.dart';
+import 'layers/item_layer.dart';
+import 'layers/upgrade_layer.dart';
+import 'layers/view_layer.dart';
 import 'up_nepa_game.dart';
 
 const Color nightBlue = Color(0xFF0B1030);
@@ -26,23 +32,31 @@ const Color paleBlue = Color(0xFFB8C0FF);
 class SimView extends Component with HasGameReference<UpNepaGame> {
   GameSim get sim => game.sim;
 
+  /// Drawn in this order. Taps are offered in the reverse order.
+  final List<ViewLayer> layers = [ItemLayer(), EnemyLayer(), BossLayer(), UpgradeLayer(), DebugLayer()];
+
+  /// HUD regions. The meter is drawn by this class; the battery gauge by the
+  /// item layer.
+  static const Rect meterBar = Rect.fromLTWH(16, 50, 390, 22);
+  static const Rect batteryBar = Rect.fromLTWH(418, 50, 106, 22);
+
   static const Rect _area = Rect.fromLTWH(0, 0, b.worldWidth, b.worldHeight);
 
-  final Paint _fill = Paint();
-  final Paint _stroke = Paint()..style = PaintingStyle.stroke;
+  final Paint fill = Paint();
+  final Paint stroke = Paint()..style = PaintingStyle.stroke;
   final Paint _layer = Paint();
-  final Paint _cut = Paint()..blendMode = BlendMode.dstOut;
+  final Paint cutPaint = Paint()..blendMode = BlendMode.dstOut;
 
   // Shaders are built once, centred on the origin, and moved with the canvas.
   final ui.Shader _beamCut = ui.Gradient.radial(
     Offset.zero,
-    b.beamLength,
+    1,
     const [Color(0xFF000000), Color(0xE6000000), Color(0x00000000)],
     const [0, 0.55, 1],
   );
   final ui.Shader _beamWarm = ui.Gradient.radial(
     Offset.zero,
-    b.beamLength,
+    1,
     [warmYellow.withValues(alpha: 0.22), warmYellow.withValues(alpha: 0)],
   );
   final ui.Shader _unitCut = ui.Gradient.radial(
@@ -50,33 +64,56 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     1,
     const [Color(0xD9000000), Color(0x00000000)],
   );
-  late final Path _beamPath = Path()
-    ..moveTo(0, 0)
-    ..arcTo(
-      Rect.fromCircle(center: Offset.zero, radius: b.beamLength),
-      -b.beamHalfAngle,
-      b.beamHalfAngle * 2,
-      false,
-    )
-    ..close();
+  // The beam is drawn at radius 1 and scaled, so it can grow and shrink.
+  Path _beamPath = Path();
+  double _beamPathAngle = -1;
 
-  final TextPaint _hud = TextPaint(
+  Path get _beam {
+    final half = sim.beamHalfAngle;
+    if (half != _beamPathAngle) {
+      _beamPathAngle = half;
+      _beamPath = Path()
+        ..moveTo(0, 0)
+        ..arcTo(Rect.fromCircle(center: Offset.zero, radius: 1), -half, half * 2, false)
+        ..close();
+    }
+    return _beamPath;
+  }
+
+  /// Open a soft round hole in the darkness. Only valid inside
+  /// [ViewLayer.cut].
+  void cutLight(Canvas canvas, double x, double y, double radius) {
+    cutPaint.shader = _unitCut;
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(radius);
+    canvas.drawCircle(Offset.zero, 1, cutPaint);
+    canvas.restore();
+    cutPaint.shader = null;
+  }
+
+  final TextPaint hudText = TextPaint(
     style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 22, fontWeight: FontWeight.w800),
   );
-  final TextPaint _small = TextPaint(
+  final TextPaint smallText = TextPaint(
     style: const TextStyle(color: paleBlue, fontSize: 20, fontWeight: FontWeight.w600),
   );
-  final TextPaint _title = TextPaint(
+  final TextPaint titleText = TextPaint(
     style: const TextStyle(color: warmYellow, fontSize: 76, fontWeight: FontWeight.w900, letterSpacing: 2),
   );
-  final TextPaint _big = TextPaint(
+  final TextPaint bigText = TextPaint(
     style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 44, fontWeight: FontWeight.w900),
   );
 
-  double _time = 0;
+  double time = 0;
 
   @override
-  void update(double dt) => _time += dt;
+  void update(double dt) {
+    time += dt;
+    for (final l in layers) {
+      l.update(dt);
+    }
+  }
 
   /// How dark the sheet is right now, 0 to 1.
   double get _darkAmount {
@@ -102,46 +139,58 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
 
     _drawFloor(canvas);
     _drawBeamWarmth(canvas);
-    _drawEnemies(canvas);
+    for (final l in layers) {
+      l.under(canvas, this);
+    }
     _drawBolts(canvas);
+    _drawSparks(canvas);
     _drawPlayer(canvas);
     _drawDarkness(canvas);
-    _drawEyes(canvas);
+    for (final l in layers) {
+      l.over(canvas, this);
+    }
     _drawUnits(canvas);
+    _drawTelegraphs(canvas);
     _drawWave(canvas);
     canvas.restore();
 
     _drawHud(canvas);
+    for (final l in layers) {
+      l.hud(canvas, this);
+    }
     _drawMessages(canvas);
+    for (final l in layers) {
+      l.overlay(canvas, this);
+    }
   }
 
   void _drawFloor(Canvas canvas) {
-    _fill.color = floorColor;
-    canvas.drawRect(_area, _fill);
-    _stroke
+    fill.color = floorColor;
+    canvas.drawRect(_area, fill);
+    stroke
       ..color = floorLine
       ..strokeWidth = 2;
     for (var x = 60.0; x < b.worldWidth; x += 60) {
-      canvas.drawLine(Offset(x, b.hudHeight), Offset(x, b.worldHeight), _stroke);
+      canvas.drawLine(Offset(x, b.hudHeight), Offset(x, b.worldHeight), stroke);
     }
     for (var y = b.hudHeight; y < b.worldHeight; y += 60) {
-      canvas.drawLine(Offset(0, y), Offset(b.worldWidth, y), _stroke);
+      canvas.drawLine(Offset(0, y), Offset(b.worldWidth, y), stroke);
     }
     // The small lights that are always on.
-    _fill.color = warmYellow;
+    fill.color = warmYellow;
     for (final l in b.smallLights) {
-      canvas.drawCircle(Offset(l[0], l[1]), 7, _fill);
+      canvas.drawCircle(Offset(l[0], l[1]), 7, fill);
     }
-    _stroke
+    stroke
       ..color = wallColor
       ..strokeWidth = 10;
     canvas.drawRect(
       const Rect.fromLTRB(5, b.hudHeight + 5, b.worldWidth - 5, b.worldHeight - 5),
-      _stroke,
+      stroke,
     );
     if (sim.phase == Phase.bright || sim.phase == Phase.fading) {
-      _fill.color = warmYellow.withValues(alpha: 0.12);
-      canvas.drawRect(_area, _fill);
+      fill.color = warmYellow.withValues(alpha: 0.12);
+      canvas.drawRect(_area, fill);
     }
   }
 
@@ -150,58 +199,81 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     canvas.save();
     canvas.translate(sim.px, sim.py);
     canvas.rotate(sim.aim);
-    _fill.shader = _beamWarm;
-    canvas.drawPath(_beamPath, _fill);
-    _fill.shader = null;
+    canvas.scale(sim.beamLength);
+    fill.shader = _beamWarm;
+    fill.color = Color.fromRGBO(0, 0, 0, sim.beamBrightness);
+    canvas.drawPath(_beam, fill);
+    fill.shader = null;
     canvas.restore();
   }
 
-  void _drawEnemies(Canvas canvas) {
-    for (final e in sim.enemies) {
-      if (!e.active) continue;
-      _fill.color = e.flash > 0 ? const Color(0xFFFFFFFF) : shadeColor;
-      canvas.drawCircle(Offset(e.x, e.y), e.radius, _fill);
-      _stroke
-        ..color = shadeEdge
-        ..strokeWidth = 3;
-      canvas.drawCircle(Offset(e.x, e.y), e.radius, _stroke);
+  void _drawSparks(Canvas canvas) {
+    for (final p in sim.sparks) {
+      if (!p.active) continue;
+      fill.color = const Color(0xFFFF8A3D);
+      canvas.drawCircle(Offset(p.x, p.y), p.radius, fill);
+      fill.color = const Color(0xFFFFF6C8);
+      canvas.drawCircle(Offset(p.x, p.y), p.radius * 0.5, fill);
     }
   }
 
-  void _drawEyes(Canvas canvas) {
-    if (sim.phase == Phase.bright) return;
-    _fill.color = const Color(0xB3FFF6C8);
-    for (final e in sim.enemies) {
-      if (!e.active) continue;
-      canvas.drawCircle(Offset(e.x - 5.5, e.y - 2), 2.4, _fill);
-      canvas.drawCircle(Offset(e.x + 5.5, e.y - 2), 2.4, _fill);
+  /// Warnings are drawn on top of the darkness: an attack must never come
+  /// out of nowhere. The shape fills up as the attack gets closer.
+  void _drawTelegraphs(Canvas canvas) {
+    for (final t in sim.telegraphs) {
+      if (!t.active) continue;
+      final share = (t.age / t.duration).clamp(0.0, 1.0);
+      const c = Color(0xFFFF5A3D);
+      if (t.line) {
+        stroke
+          ..color = c.withValues(alpha: 0.25)
+          ..strokeWidth = t.size
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(t.x, t.y), Offset(t.x2, t.y2), stroke);
+        stroke.color = c.withValues(alpha: 0.6);
+        canvas.drawLine(
+          Offset(t.x, t.y),
+          Offset(t.x + (t.x2 - t.x) * share, t.y + (t.y2 - t.y) * share),
+          stroke,
+        );
+        stroke.strokeCap = StrokeCap.butt;
+      } else {
+        fill.color = c.withValues(alpha: 0.2);
+        canvas.drawCircle(Offset(t.x, t.y), t.size, fill);
+        fill.color = c.withValues(alpha: 0.45);
+        canvas.drawCircle(Offset(t.x, t.y), t.size * share, fill);
+        stroke
+          ..color = c
+          ..strokeWidth = 3;
+        canvas.drawCircle(Offset(t.x, t.y), t.size, stroke);
+      }
     }
   }
 
   void _drawBolts(Canvas canvas) {
-    _stroke
+    stroke
       ..color = warmYellow
       ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
     for (final s in sim.bolts) {
       if (!s.active) continue;
-      canvas.drawLine(Offset(s.x, s.y), Offset(s.x - s.vx * 0.025, s.y - s.vy * 0.025), _stroke);
+      canvas.drawLine(Offset(s.x, s.y), Offset(s.x - s.vx * 0.025, s.y - s.vy * 0.025), stroke);
     }
-    _stroke.strokeCap = StrokeCap.butt;
+    stroke.strokeCap = StrokeCap.butt;
   }
 
   void _drawPlayer(Canvas canvas) {
     if (sim.phase == Phase.ready) return;
     // Blink while safe after a hit.
-    if (sim.safety > 0 && (_time * 12).floor().isOdd) return;
+    if (sim.safety > 0 && (time * 12).floor().isOdd) return;
     final p = Offset(sim.px, sim.py);
-    _fill.color = const Color(0xFF3DDC97);
-    canvas.drawCircle(p, b.playerRadius, _fill);
-    _fill.color = warmYellow;
+    fill.color = const Color(0xFF3DDC97);
+    canvas.drawCircle(p, b.playerRadius, fill);
+    fill.color = warmYellow;
     canvas.drawCircle(
       p + Offset(math.cos(sim.aim), math.sin(sim.aim)) * (b.playerRadius - 2),
       6,
-      _fill,
+      fill,
     );
   }
 
@@ -209,37 +281,44 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     final dark = _darkAmount;
     if (dark <= 0) return;
     canvas.saveLayer(_area, _layer);
-    _fill.color = nightBlue.withValues(alpha: dark);
-    canvas.drawRect(_area, _fill);
+    fill.color = nightBlue.withValues(alpha: dark);
+    canvas.drawRect(_area, fill);
 
     if (sim.phase != Phase.ready) {
       canvas.save();
       canvas.translate(sim.px, sim.py);
-      _cut.shader = _unitCut;
+      cutPaint.shader = _unitCut;
       canvas.save();
       canvas.scale(b.playerGlowRadius);
-      canvas.drawCircle(Offset.zero, 1, _cut);
+      canvas.drawCircle(Offset.zero, 1, cutPaint);
       canvas.restore();
       canvas.rotate(sim.aim);
-      _cut.shader = _beamCut;
-      canvas.drawPath(_beamPath, _cut);
+      canvas.scale(sim.beamLength);
+      cutPaint.shader = _beamCut;
+      cutPaint.color = Color.fromRGBO(0, 0, 0, sim.beamBrightness);
+      canvas.drawPath(_beam, cutPaint);
+      cutPaint.color = const Color(0xFF000000);
       canvas.restore();
     }
+    cutPaint.shader = null;
+    for (final l in layers) {
+      l.cut(canvas, this);
+    }
 
-    _cut.shader = _unitCut;
+    cutPaint.shader = _unitCut;
     for (final l in b.smallLights) {
       canvas.save();
       canvas.translate(l[0], l[1]);
       canvas.scale(l[2]);
-      canvas.drawCircle(Offset.zero, 1, _cut);
+      canvas.drawCircle(Offset.zero, 1, cutPaint);
       canvas.restore();
     }
     if (sim.phase == Phase.wave) {
-      _cut.shader = null;
-      _cut.color = const Color(0xFF000000);
-      canvas.drawCircle(const Offset(b.worldWidth / 2, b.worldHeight / 2), sim.waveRadius, _cut);
+      cutPaint.shader = null;
+      cutPaint.color = const Color(0xFF000000);
+      canvas.drawCircle(const Offset(b.worldWidth / 2, b.worldHeight / 2), sim.waveRadius, cutPaint);
     }
-    _cut.shader = null;
+    cutPaint.shader = null;
     canvas.restore();
   }
 
@@ -249,69 +328,69 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
       // Blink before vanishing.
       final left = b.unitLifetime - u.age;
       if (left < 3 && (u.age * 8).floor().isOdd) continue;
-      final bob = math.sin(_time * 6 + u.x) * 2;
+      final bob = math.sin(time * 6 + u.x) * 2;
       final path = Path()
         ..moveTo(u.x, u.y - 9 + bob)
         ..lineTo(u.x + 7, u.y + bob)
         ..lineTo(u.x, u.y + 9 + bob)
         ..lineTo(u.x - 7, u.y + bob)
         ..close();
-      _fill.color = warmYellow;
-      canvas.drawPath(path, _fill);
+      fill.color = warmYellow;
+      canvas.drawPath(path, fill);
     }
   }
 
   void _drawWave(Canvas canvas) {
     if (sim.phase != Phase.wave) return;
-    _stroke
+    stroke
       ..color = const Color(0xFFFFF6C8)
       ..strokeWidth = 14;
-    canvas.drawCircle(const Offset(b.worldWidth / 2, b.worldHeight / 2), sim.waveRadius, _stroke);
+    canvas.drawCircle(const Offset(b.worldWidth / 2, b.worldHeight / 2), sim.waveRadius, stroke);
   }
 
   void _drawHud(Canvas canvas) {
-    _fill.color = nightBlue;
-    canvas.drawRect(const Rect.fromLTWH(0, 0, b.worldWidth, b.hudHeight), _fill);
+    fill.color = nightBlue;
+    canvas.drawRect(const Rect.fromLTWH(0, 0, b.worldWidth, b.hudHeight), fill);
     if (sim.phase == Phase.ready) return;
 
     for (var i = 0; i < b.playerHearts; i++) {
-      _fill.color = i < sim.hearts ? heartColor : const Color(0xFF3A3F66);
-      canvas.drawCircle(Offset(26 + i * 30, 26), 11, _fill);
+      fill.color = i < sim.hearts ? heartColor : const Color(0xFF3A3F66);
+      canvas.drawCircle(Offset(26 + i * 30, 26), 11, fill);
     }
-    _hud.render(canvas, 'NIGHT ${sim.night}', Vector2(b.worldWidth / 2, 26), anchor: Anchor.center);
-    _hud.render(canvas, '${sim.score}', Vector2(b.worldWidth - 16, 26), anchor: Anchor.centerRight);
+    hudText.render(canvas, 'NIGHT ${sim.night}', Vector2(b.worldWidth / 2, 26), anchor: Anchor.center);
+    hudText.render(canvas, '${sim.score}', Vector2(b.worldWidth - 16, 26), anchor: Anchor.centerRight);
 
     // The prepaid meter.
-    const bar = Rect.fromLTWH(16, 50, b.worldWidth - 32, 22);
+    const bar = meterBar;
     final r = RRect.fromRectAndRadius(bar, const Radius.circular(6));
-    _fill.color = const Color(0xFF1D2452);
-    canvas.drawRRect(r, _fill);
+    fill.color = const Color(0xFF1D2452);
+    canvas.drawRRect(r, fill);
     final lit = sim.phase == Phase.wave || sim.phase == Phase.bright || sim.phase == Phase.fading;
     final share = lit ? 1.0 : sim.meter / sim.meterTarget;
     if (share > 0) {
-      _fill.color = warmYellow;
+      fill.color = warmYellow;
       canvas.save();
       canvas.clipRRect(r);
-      canvas.drawRect(Rect.fromLTWH(bar.left, bar.top, bar.width * share, bar.height), _fill);
+      canvas.drawRect(Rect.fromLTWH(bar.left, bar.top, bar.width * share, bar.height), fill);
       canvas.restore();
     }
-    _stroke
+    stroke
       ..color = paleBlue
       ..strokeWidth = 2;
-    canvas.drawRRect(r, _stroke);
+    canvas.drawRRect(r, stroke);
   }
 
   void _drawMessages(Canvas canvas) {
     final cx = b.worldWidth / 2;
     switch (sim.phase) {
       case Phase.ready:
-        _title.render(canvas, 'UP NEPA!', Vector2(cx, 330), anchor: Anchor.center);
-        _big.render(canvas, 'TAP TO PLAY', Vector2(cx, 520), anchor: Anchor.center);
-        _small.render(canvas, 'Drag to move. The torch aims itself.', Vector2(cx, 580), anchor: Anchor.center);
-        _small.render(canvas, 'build $buildLabel', Vector2(cx, b.worldHeight - 30), anchor: Anchor.center);
+        titleText.render(canvas, 'UP NEPA!', Vector2(cx, 330), anchor: Anchor.center);
+        bigText.render(canvas, 'TAP TO PLAY', Vector2(cx, 520), anchor: Anchor.center);
+        smallText.render(canvas, 'Drag to move. The torch aims itself.', Vector2(cx, 580), anchor: Anchor.center);
+        smallText.render(canvas, 'build $buildLabel', Vector2(cx, b.worldHeight - 30), anchor: Anchor.center);
       case Phase.dark:
         if (sim.night == 1 && sim.phaseTime < 6) {
-          _small.render(canvas, 'Collect units. Fill the meter.', Vector2(cx, 120), anchor: Anchor.center);
+          smallText.render(canvas, 'Collect units. Fill the meter.', Vector2(cx, 120), anchor: Anchor.center);
         }
       case Phase.wave:
       case Phase.bright:
@@ -322,33 +401,33 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
           canvas.save();
           canvas.translate(cx, 400);
           canvas.scale(pop);
-          _title.render(canvas, 'UP NEPA!', Vector2.zero(), anchor: Anchor.center);
+          titleText.render(canvas, 'UP NEPA!', Vector2.zero(), anchor: Anchor.center);
           canvas.restore();
         } else {
-          _small.render(canvas, 'Breathe…', Vector2(cx, 120), anchor: Anchor.center);
+          smallText.render(canvas, 'Breathe…', Vector2(cx, 120), anchor: Anchor.center);
         }
       case Phase.gameOver:
-        _fill.color = nightBlue.withValues(alpha: 0.7);
-        canvas.drawRect(_area, _fill);
-        _big.render(canvas, 'THE DARK GOT YOU', Vector2(cx, 340), anchor: Anchor.center);
-        _hud.render(canvas, 'Score ${sim.score}', Vector2(cx, 420), anchor: Anchor.center);
-        _hud.render(
+        fill.color = nightBlue.withValues(alpha: 0.7);
+        canvas.drawRect(_area, fill);
+        bigText.render(canvas, 'THE DARK GOT YOU', Vector2(cx, 340), anchor: Anchor.center);
+        hudText.render(canvas, 'Score ${sim.score}', Vector2(cx, 420), anchor: Anchor.center);
+        hudText.render(
           canvas,
           sim.nightsSurvived == 1 ? 'Survived 1 night' : 'Survived ${sim.nightsSurvived} nights',
           Vector2(cx, 460),
           anchor: Anchor.center,
         );
         if (sim.phaseTime > 0.7) {
-          _big.render(canvas, 'TAP TO PLAY AGAIN', Vector2(cx, 580), anchor: Anchor.center);
+          bigText.render(canvas, 'TAP TO PLAY AGAIN', Vector2(cx, 580), anchor: Anchor.center);
         }
       default:
         break;
     }
     if (game.runPaused && sim.phase != Phase.ready && sim.phase != Phase.gameOver) {
-      _fill.color = nightBlue.withValues(alpha: 0.7);
-      canvas.drawRect(_area, _fill);
-      _big.render(canvas, 'PAUSED', Vector2(cx, 420), anchor: Anchor.center);
-      _small.render(canvas, 'Tap, or press P, to carry on', Vector2(cx, 480), anchor: Anchor.center);
+      fill.color = nightBlue.withValues(alpha: 0.7);
+      canvas.drawRect(_area, fill);
+      bigText.render(canvas, 'PAUSED', Vector2(cx, 420), anchor: Anchor.center);
+      smallText.render(canvas, 'Tap, or press P, to carry on', Vector2(cx, 480), anchor: Anchor.center);
     }
   }
 }

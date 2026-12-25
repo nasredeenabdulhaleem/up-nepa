@@ -35,6 +35,10 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   final GameSim sim = GameSim();
   final SimInput _input = SimInput();
+  final SimView view = SimView();
+
+  /// Set by the upgrade cards (or keys 1 to 3) to take an upgrade.
+  int? pendingPick;
 
   bool runPaused = false;
   double _accumulator = 0;
@@ -59,7 +63,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
-    world.add(SimView());
+    world.add(view);
     if (autoplay && warp != 0) {
       sim.startRun();
       for (var t = 0.0; warp < 0 ? sim.waveRadius < 200 - warp : t < warp; t += b.fixedStep) {
@@ -95,6 +99,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       _fillInput();
       sim.step(b.fixedStep, _input);
       _startRequested = false;
+      pendingPick = null;
       for (final event in sim.events) {
         if (event == SimEvent.upNepa) _shake(b.shakeUpNepa, b.shakeUpNepaTime);
         if (event == SimEvent.playerHit) _shake(b.shakeHit, b.shakeHitTime);
@@ -122,12 +127,18 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       ..moveX = mx
       ..moveY = my
       ..aimAngle = aim
+      ..pick = pendingPick
       ..start = _startRequested;
   }
 
   // ── Pointer input, sent by the Listener in main.dart ──────────────────────
 
   void pointerDown(PointerDownEvent e) {
+    // Layers (upgrade cards, the debug display) get the first chance.
+    final w = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+    for (final l in view.layers.reversed) {
+      if (l.tap(view, w.x, w.y)) return;
+    }
     if (runPaused) {
       runPaused = false;
       return;
@@ -192,6 +203,12 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       final key = event.logicalKey;
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
         if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = !runPaused;
+      } else if (key == LogicalKeyboardKey.digit1) {
+        pendingPick = 0;
+      } else if (key == LogicalKeyboardKey.digit2) {
+        pendingPick = 1;
+      } else if (key == LogicalKeyboardKey.digit3) {
+        pendingPick = 2;
       } else if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
         if (runPaused) {
           runPaused = false;
