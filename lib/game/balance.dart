@@ -179,7 +179,85 @@ const double aimDeadZone = 10;
 // BATTERY, PICKUPS AND THE GENERATOR
 // ════════════════════════════════════════════════════════════════════════════
 
-// (battery, pickup and generator numbers go here)
+// ── Battery ─────────────────────────────────────────────────────────────────
+/// Seconds for a full battery to run flat in the dark (before upgrades).
+const double batteryLife = 65;
+
+/// Charge given back when UP NEPA! happens. Small on purpose: cells matter.
+const double batteryUpNepaTopUp = 0.2;
+
+/// Below this the gauge turns red and the first-time hint shows.
+const double batteryLowLevel = 0.35;
+
+// ── Pickups ─────────────────────────────────────────────────────────────────
+/// Charge one battery cell gives back.
+const double batteryPickupCharge = 0.35;
+
+/// Chance that a killed enemy drops a cell: with a full battery, and with a
+/// flat one. In between it slides, so a player in trouble is never starved.
+const double batteryDropChanceFull = 0.02;
+const double batteryDropChanceFlat = 0.2;
+
+/// Most cells lying on the ground at once.
+const int maxBatteryPickups = 2;
+
+/// Cells vanish after this long, blinking for the last few seconds.
+const double batteryPickupLifetime = 12;
+const double pickupBlinkTime = 3;
+
+const double pickupRadius = 22;
+
+/// Pickups slide to the player from this far away.
+const double pickupMagnetRadius = 64;
+const double pickupFlySpeed = 300;
+
+// ── Fuel can ────────────────────────────────────────────────────────────────
+/// The first night a fuel can appears on.
+const int fuelFirstNight = 2;
+
+/// Seconds into the night before the can appears…
+const double fuelDelay = 8;
+
+/// …and seconds after the generator stops before the next one does.
+const double fuelRespawnDelay = 30;
+
+/// The can appears at least this far from the generator and from the player,
+/// and this far inside the walls.
+const double fuelMinFromGenerator = 380;
+const double fuelMinFromPlayer = 220;
+const double fuelWallInset = 60;
+
+// ── Generator ───────────────────────────────────────────────────────────────
+/// Where the generator sits: the bottom-left corner.
+const double genX = 70;
+const double genY = 880;
+
+/// The player must carry the fuel this close to start it.
+const double generatorUseRadius = 44;
+
+/// How long one can of fuel lasts, and the radius of the safe circle.
+const double generatorTime = 10;
+const double generatorRadius = 120;
+
+/// The last seconds blink as a warning.
+const double generatorWarnTime = 3;
+
+/// Enemies touching the circle burn: damage per tick, and seconds per tick.
+const double generatorBurnDamage = 0.6;
+const double generatorBurnTick = 0.5;
+
+/// How far outside the edge the burn reaches, and how far the light counts
+/// as light for enemies standing at the edge.
+const double generatorBurnReach = 4;
+const double generatorLitReach = 40;
+
+/// How fast enemies inside are pushed out, and the shove they get when the
+/// generator starts. Both are multiplied by the enemy's knockback scale.
+const double generatorPushSpeed = 400;
+const double generatorStartKnockback = 420;
+
+/// The noise brings one extra enemy over the fence this often.
+const double generatorSpawnInterval = 0.5;
 
 
 // ════════════════════════════════════════════════════════════════════════════
