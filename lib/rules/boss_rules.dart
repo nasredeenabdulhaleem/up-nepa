@@ -46,9 +46,18 @@ class BossRules extends RulesModule {
 
   double _targetX = b.bossHomeX, _targetY = b.bossHomeY, _wanderTimer = 0;
 
-  /// True from the boss's arrival until it dies. Spawning could be thinned
-  /// while this is true.
+  /// The next share of hit points at which a battery cell is knocked out.
+  double _nextCell = 1 - b.bossCellShare;
+
+  /// True from the boss's arrival until it dies. Ordinary spawning is
+  /// thinned while this is true.
   bool get fightOn => boss != null;
+
+  /// False while there is no boss, or it is still making its entrance.
+  bool get canBeHurt {
+    final e = boss;
+    return e != null && e.active && e.state != entering;
+  }
 
   /// Below half hit points: faster and meaner.
   bool get angry {
@@ -148,7 +157,10 @@ class BossRules extends RulesModule {
     _nextAttack = 0;
     _volleysLeft = 0;
     _slamCount = 0;
+    _nextCell = 1 - b.bossCellShare;
     boss = e;
+    // The fight is the boss's: far fewer ordinary enemies come while it lasts.
+    s.enemyRules.spawnRate = b.bossFightSpawnRate;
     // Show where it will land, so nobody is standing there.
     s.warnCircle(b.bossHomeX, b.bossHomeY, b.bossRadius + b.bossLandMargin, b.bossEnterTime);
     s.events.add(SimEvent.bossArrives);
@@ -164,6 +176,11 @@ class BossRules extends RulesModule {
       return;
     }
     if (e.wobble > 0) e.wobble -= dt;
+    if (e.state != entering && _nextCell > 0 && e.hp <= e.maxHp * _nextCell) {
+      // A cell is knocked loose and lands in front of it.
+      _nextCell -= b.bossCellShare;
+      s.itemRules.dropBattery(s, e.x, e.y + b.bossCellDrop);
+    }
     if (_volleysLeft > 0) {
       _volleyTimer -= dt;
       if (_volleyTimer <= 0) _throwRing(s, e);
@@ -182,12 +199,17 @@ class BossRules extends RulesModule {
           e.touchHurts = true;
           _wanderTimer = 0;
           _rest(s, e);
+          // It lands, and everything else in the compound runs for the fence.
+          for (final o in s.enemies) {
+            if (o.active && !identical(o, e)) s.scareOff(o, e.x, e.y);
+          }
         }
         return;
       case idle:
         _wander(s, e, dt);
         if (e.timer <= 0) _startAttack(s, e);
       case slamWind:
+        _keepSlamsOffGenerator(s);
         if (e.timer <= 0) {
           _slam(s, e);
           _rest(s, e);
@@ -256,6 +278,23 @@ class BossRules extends RulesModule {
             x = (x + math.cos(a) * d).clamp(b.wallMargin, b.worldWidth - b.wallMargin);
             y = (y + math.sin(a) * d).clamp(b.hudHeight + b.wallMargin, b.worldHeight - b.wallMargin);
           }
+          // The generator's circle is safe: a slam lands beside it or not at
+          // all.
+          if (s.itemRules.generatorOn) {
+            final reach = b.generatorRadius + b.bossSlamRadius;
+            var gx = x - b.genX, gy = y - b.genY;
+            var gd = math.sqrt(gx * gx + gy * gy);
+            if (gd < reach) {
+              if (gd < 0.001) {
+                gx = 0.7071;
+                gy = -0.7071;
+                gd = 1;
+              }
+              x = (b.genX + gx / gd * reach).clamp(b.wallMargin, b.worldWidth - b.wallMargin);
+              y = (b.genY + gy / gd * reach).clamp(b.hudHeight + b.wallMargin, b.worldHeight - b.wallMargin);
+              if (_touchesGenerator(x, y)) continue;
+            }
+          }
           // A circle that could not be shown does not hurt.
           if (s.warnCircle(x, y, b.bossSlamRadius, warn) == null) continue;
           _slamX[_slamCount] = x;
@@ -271,6 +310,37 @@ class BossRules extends RulesModule {
       default:
         _setState(e, summonWind, b.bossSummonWarn);
     }
+  }
+
+  bool _touchesGenerator(double x, double y) {
+    final dx = x - b.genX, dy = y - b.genY;
+    // A hair of slack, so a circle placed exactly beside it counts as clear.
+    final reach = b.generatorRadius + b.bossSlamRadius - 0.01;
+    return dx * dx + dy * dy < reach * reach;
+  }
+
+  /// A generator that starts during the wind-up takes any slam circle that
+  /// overlaps it off the ground.
+  void _keepSlamsOffGenerator(GameSim s) {
+    if (!s.itemRules.generatorOn) return;
+    for (var i = _slamCount - 1; i >= 0; i--) {
+      final x = _slamX[i], y = _slamY[i];
+      if (!_touchesGenerator(x, y)) continue;
+      for (final t in s.telegraphs) {
+        if (t.active && !t.line && t.x == x && t.y == y && t.size == b.bossSlamRadius) t.active = false;
+      }
+      _slamCount--;
+      _slamX[i] = _slamX[_slamCount];
+      _slamY[i] = _slamY[_slamCount];
+    }
+  }
+
+  /// Debug: end the fight now, as if the last bolt had just landed.
+  void defeatNow(GameSim s) {
+    final e = boss;
+    if (e == null || !e.active) return;
+    if (e.state == entering) _rest(s, e);
+    s.kill(e, byWave: false);
   }
 
   void _slam(GameSim s, Enemy e) {
@@ -325,11 +395,16 @@ class BossRules extends RulesModule {
   }
 
   @override
+  void enemyLeft(GameSim s, Enemy e) {
+    for (var i = 0; i < _summoned.length; i++) {
+      if (identical(_summoned[i], e)) _summoned[i] = null;
+    }
+  }
+
+  @override
   void enemyKilled(GameSim s, Enemy e, {required bool byWave}) {
     if (!identical(e, boss)) {
-      for (var i = 0; i < _summoned.length; i++) {
-        if (identical(_summoned[i], e)) _summoned[i] = null;
-      }
+      enemyLeft(s, e);
       return;
     }
     if (e.state == entering && !byWave) {

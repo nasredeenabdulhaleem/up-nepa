@@ -90,6 +90,10 @@ class Enemy {
   /// True when the enemy stood in light during this step. Set by the core.
   bool lit = false;
 
+  /// Above 0 while it runs for the fence (see [GameSim.scareOff]): seconds
+  /// left before it is gone. It cannot hurt or be hurt on the way.
+  double flee = 0;
+
   // Free for each kind's own behaviour.
   int state = 0;
   double timer = 0, vx = 0, vy = 0, angle = 0, wobble = 0;
@@ -103,6 +107,7 @@ class Enemy {
     unitDrop = 1;
     score = b.scoreShade;
     lit = false;
+    flee = 0;
     state = 0;
     timer = vx = vy = angle = wobble = 0;
   }
@@ -183,6 +188,9 @@ abstract class RulesModule {
 
   /// The meter is full. Return true to hold UP NEPA! back for now.
   bool holdUpNepa(GameSim s) => false;
+
+  /// An enemy is leaving without being killed (it was scared off). Forget it.
+  void enemyLeft(GameSim s, Enemy e) {}
 }
 
 /// What the player (or the test bot) wants to do this step.
@@ -223,8 +231,8 @@ class GameSim {
   final List<Enemy> enemies = List.generate(b.maxEnemies, (_) => Enemy());
   final List<Bolt> bolts = List.generate(b.maxBolts, (_) => Bolt());
   final List<Unit> units = List.generate(b.maxUnits, (_) => Unit());
-  final List<Spark> sparks = List.generate(48, (_) => Spark());
-  final List<Telegraph> telegraphs = List.generate(16, (_) => Telegraph());
+  final List<Spark> sparks = List.generate(b.maxSparks, (_) => Spark());
+  final List<Telegraph> telegraphs = List.generate(b.maxTelegraphs, (_) => Telegraph());
 
   /// What happened during the last [step], for sound and effects.
   final List<SimEvent> events = [];
@@ -264,11 +272,36 @@ class GameSim {
   /// For tests and the debug display.
   bool invincible = false;
 
+  /// True while the upgrade cards are on the screen and one can be picked.
+  bool get choosing =>
+      phase == Phase.bright && !picked && offer.isNotEmpty && phaseTime >= b.upgradeCardDelay;
+
+  /// True from night 6 on: the first boss night is behind the player.
+  bool get overtime => night > b.bossFirstNight;
+
   double _fireCooldown = 0;
 
+  /// True when the player aimed by hand during this step.
+  bool _manualAim = false;
+
+  /// Where fleeing enemies run from.
+  double _scareX = 0, _scareY = 0;
+
   int get meterTarget => b.meterBase + b.meterPerNight * (night - 1);
-  int get enemyCap => math.min(b.maxEnemies, b.enemyCapBase + b.enemyCapPerNight * (night - 1));
-  int get activeEnemies => enemies.where((e) => e.active).length;
+  int get enemyCap {
+    final cap = math.min(b.maxEnemies, b.enemyCapBase + b.enemyCapPerNight * (night - 1));
+    // The boss counts as one of them.
+    return bossRules.fightOn ? math.min(cap, b.bossFightEnemyCap + 1) : cap;
+  }
+
+  int get activeEnemies {
+    var n = 0;
+    for (final e in enemies) {
+      if (e.active) n++;
+    }
+    return n;
+  }
+
   double get waveMaxRadius =>
       math.sqrt(b.worldWidth * b.worldWidth + b.worldHeight * b.worldHeight) / 2 + 40;
 
@@ -359,6 +392,18 @@ class GameSim {
     if (phase == Phase.dark) meter = meterTarget;
   }
 
+  /// Debug: bring UP NEPA! now. With a boss in the compound that means
+  /// defeating it (the huge one); otherwise the meter is filled, which on a
+  /// boss night brings the boss.
+  void debugUpNepa() {
+    if (phase != Phase.dark) return;
+    if (bossRules.boss != null) {
+      bossRules.defeatNow(this);
+    } else {
+      fillMeter();
+    }
+  }
+
   /// Begin the UP NEPA! sequence now. Modules call this for special cases
   /// (the boss's final blast); normally a full meter does it.
   void triggerUpNepa({bool huge = false}) {
@@ -379,7 +424,7 @@ class GameSim {
         if (input.start) startRun();
       case Phase.gameOver:
         // A short lock so a thumb still on the screen does not restart at once.
-        if (input.start && phaseTime > 0.7) startRun();
+        if (input.start && phaseTime > b.gameOverLock) startRun();
       case Phase.dark:
         _movePlayer(dt, input);
         _aim(dt, input);
@@ -395,8 +440,15 @@ class GameSim {
         _moveUnits(dt);
         _touchEnemies();
         if (safety > 0) safety -= dt;
-        if (phase == Phase.dark && meter >= meterTarget && !modules.any((m) => m.holdUpNepa(this))) {
-          triggerUpNepa();
+        if (phase == Phase.dark && meter >= meterTarget) {
+          var held = false;
+          for (final m in modules) {
+            if (m.holdUpNepa(this)) {
+              held = true;
+              break;
+            }
+          }
+          if (!held) triggerUpNepa();
         }
       case Phase.silence:
         // Everything holds its breath.
@@ -427,8 +479,9 @@ class GameSim {
         }
       case Phase.bright:
         _safeStep(dt, input);
-        final pick = input.pick;
-        if (!picked && pick != null && pick >= 0 && pick < offer.length) {
+        // Nothing can be picked before the cards are on the screen.
+        final pick = choosing ? input.pick : null;
+        if (pick != null && pick >= 0 && pick < offer.length) {
           upgradeRules.apply(this, offer[pick]);
           picked = true;
           events.add(SimEvent.upgradePicked);
@@ -482,8 +535,18 @@ class GameSim {
     if (inBeam(x, y, radius)) return true;
     final dx = x - px, dy = y - py;
     if (dx * dx + dy * dy <= b.playerGlowRadius * b.playerGlowRadius) return true;
+    if (inSmallLight(x, y)) return true;
     for (final m in modules) {
       if (m.isLit(this, x, y)) return true;
+    }
+    return false;
+  }
+
+  /// Is the point inside one of the small lights that are always on?
+  bool inSmallLight(double x, double y) {
+    for (final l in b.smallLights) {
+      final dx = x - l[0], dy = y - l[1];
+      if (dx * dx + dy * dy <= l[2] * l[2]) return true;
     }
     return false;
   }
@@ -494,12 +557,13 @@ class GameSim {
     }
   }
 
-  /// The nearest living enemy to the player, or null.
+  /// The nearest living enemy to the player, or null. Enemies running away
+  /// do not count.
   Enemy? nearestEnemy({bool inBeamOnly = false}) {
     Enemy? best;
     var bestD = double.infinity;
     for (final e in enemies) {
-      if (!e.active) continue;
+      if (!e.active || e.flee > 0) continue;
       if (inBeamOnly && !inBeam(e.x, e.y, e.radius)) continue;
       final dx = e.x - px, dy = e.y - py;
       final d = dx * dx + dy * dy;
@@ -511,13 +575,31 @@ class GameSim {
     return best;
   }
 
+  /// What the self-aiming torch goes for: the nearest enemy, except that a
+  /// boss that can be hurt and is within reach of the beam comes first,
+  /// unless something else is close.
+  Enemy? autoTarget({bool inBeamOnly = false}) {
+    final near = nearestEnemy(inBeamOnly: inBeamOnly);
+    final boss = bossRules.boss;
+    if (near == null || boss == null || identical(near, boss) || !bossRules.canBeHurt) return near;
+    if (inBeamOnly && !inBeam(boss.x, boss.y, boss.radius)) return near;
+    // A boss the beam cannot reach is not worth turning to.
+    final bx = boss.x - px, by = boss.y - py;
+    final reach = beamLength + boss.radius;
+    if (bx * bx + by * by > reach * reach) return near;
+    final dx = near.x - px, dy = near.y - py;
+    final r = b.autoAimBossIgnoreRadius;
+    return dx * dx + dy * dy <= r * r ? near : boss;
+  }
+
   void _aim(double dt, SimInput input) {
     final wanted = input.aimAngle;
+    _manualAim = wanted != null;
     if (wanted != null) {
       aim = wanted;
       return;
     }
-    final target = nearestEnemy();
+    final target = autoTarget();
     if (target == null) return;
     final d = angleDiff(math.atan2(target.y - py, target.x - px), aim);
     final maxTurn = b.autoAimTurnRate * dt;
@@ -549,7 +631,7 @@ class GameSim {
     for (var tries = 0; tries < 8; tries++) {
       final side = rng.nextInt(4);
       final t = rng.nextDouble();
-      const out = 24.0;
+      const out = b.spawnOutside;
       switch (side) {
         case 0:
           edgeX = t * b.worldWidth;
@@ -580,9 +662,13 @@ class GameSim {
   }
 
   void _moveEnemies(double dt) {
-    final decay = math.exp(-6 * dt);
+    final decay = math.exp(-b.knockbackDecay * dt);
     for (final e in enemies) {
       if (!e.active) continue;
+      if (e.flee > 0) {
+        _flee(e, dt);
+        continue;
+      }
       var handled = false;
       for (final m in modules) {
         if (m.updateEnemy(this, e, dt)) {
@@ -600,10 +686,41 @@ class GameSim {
     }
   }
 
+  /// Send an ordinary enemy running for the fence, away from ([fromX],
+  /// [fromY]). It is gone in a moment, with no score and no units.
+  void scareOff(Enemy e, double fromX, double fromY) {
+    if (!e.active || e.flee > 0) return;
+    _scareX = fromX;
+    _scareY = fromY;
+    e
+      ..flee = b.bossScareTime
+      ..touchHurts = false
+      ..kx = 0
+      ..ky = 0;
+    for (final m in modules) {
+      m.enemyLeft(this, e);
+    }
+    // Whatever it was in the middle of, it is running now.
+    e
+      ..state = e.kind == EnemyKind.creeper ? EnemyRules.creeperRush : 0
+      ..timer = 0;
+  }
+
+  void _flee(Enemy e, double dt) {
+    final dx = e.x - _scareX, dy = e.y - _scareY;
+    final d = math.sqrt(dx * dx + dy * dy);
+    final nx = d > 0.001 ? dx / d : 0.0, ny = d > 0.001 ? dy / d : 1.0;
+    e.x += nx * b.bossScareSpeed * dt;
+    e.y += ny * b.bossScareSpeed * dt;
+    e.angle = math.atan2(ny, nx);
+    e.flee -= dt;
+    if (e.flee <= 0) e.active = false;
+  }
+
   void _fire(double dt) {
     _fireCooldown -= dt;
     if (_fireCooldown > 0) return;
-    final target = nearestEnemy(inBeamOnly: true);
+    final target = _manualAim ? nearestEnemy(inBeamOnly: true) : autoTarget(inBeamOnly: true);
     if (target == null) return;
     Bolt? s;
     for (final c in bolts) {
@@ -622,7 +739,7 @@ class GameSim {
       ..vx = math.cos(a) * b.boltSpeed
       ..vy = math.sin(a) * b.boltSpeed
       ..damage = stats.boltDamage
-      ..life = (beamLength + 40) / b.boltSpeed;
+      ..life = (beamLength + b.boltOvershoot) / b.boltSpeed;
     events.add(SimEvent.shoot);
   }
 
@@ -637,7 +754,7 @@ class GameSim {
         continue;
       }
       for (final e in enemies) {
-        if (!e.active) continue;
+        if (!e.active || e.flee > 0) continue;
         final dx = e.x - s.x, dy = e.y - s.y;
         final r = e.radius + b.boltRadius;
         if (dx * dx + dy * dy > r * r) continue;
@@ -650,7 +767,10 @@ class GameSim {
 
   /// Throw a spark that hurts the player on touch. Returns null if the pool
   /// is full.
-  Spark? addSpark(double x, double y, double vx, double vy, {double life = 3, double radius = 7}) {
+  Spark? addSpark(double x, double y, double vx, double vy, {
+    double life = b.sparkLife,
+    double radius = b.sparkRadius,
+  }) {
     for (final s in sparks) {
       if (s.active) continue;
       s
@@ -672,7 +792,8 @@ class GameSim {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
-      if (s.life <= 0 || s.x < -40 || s.x > b.worldWidth + 40 || s.y < -40 || s.y > b.worldHeight + 40) {
+      const out = b.sparkOutside;
+      if (s.life <= 0 || s.x < -out || s.x > b.worldWidth + out || s.y < -out || s.y > b.worldHeight + out) {
         s.active = false;
         continue;
       }
@@ -722,9 +843,9 @@ class GameSim {
 
   /// Hurt an enemy. It is pushed away from ([fromX], [fromY]).
   void damage(Enemy e, double amount, {double? fromX, double? fromY}) {
-    if (!e.active) return;
+    if (!e.active || e.flee > 0) return;
     e.hp -= amount;
-    e.flash = 0.1;
+    e.flash = b.hitFlashTime;
     if (fromX != null && fromY != null) {
       final dx = e.x - fromX, dy = e.y - fromY;
       final d = math.sqrt(dx * dx + dy * dy);
@@ -748,7 +869,10 @@ class GameSim {
     events.add(SimEvent.enemyKilled);
     if (!byWave) {
       for (var i = 0; i < e.unitDrop; i++) {
-        dropUnit(e.x + (i == 0 ? 0 : (rng.nextDouble() - 0.5) * 40), e.y + (i == 0 ? 0 : (rng.nextDouble() - 0.5) * 40));
+        // The first lands where the enemy stood; the rest scatter round it.
+        final sx = i == 0 ? 0.0 : (rng.nextDouble() - 0.5) * b.unitScatter;
+        final sy = i == 0 ? 0.0 : (rng.nextDouble() - 0.5) * b.unitScatter;
+        dropUnit(e.x + sx, e.y + sy);
       }
     }
     for (final m in modules) {
@@ -815,7 +939,7 @@ class GameSim {
       if (!o.active) continue;
       final ox = o.x - px, oy = o.y - py;
       final od = math.sqrt(ox * ox + oy * oy);
-      if (od > 90) continue;
+      if (od > b.hitKnockbackRadius || o.flee > 0) continue;
       final nx = od > 0.001 ? ox / od : 1.0, ny = od > 0.001 ? oy / od : 0.0;
       o.kx = nx * b.hitKnockback * o.knockbackScale;
       o.ky = ny * b.hitKnockback * o.knockbackScale;

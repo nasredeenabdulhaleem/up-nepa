@@ -119,7 +119,7 @@ class ItemRules extends RulesModule {
         b.batteryDropChanceFull + (b.batteryDropChanceFlat - b.batteryDropChanceFull) * (1 - s.battery);
     if (s.rng.nextDouble() >= chance) return;
     // A little to one side, so it does not hide under the unit.
-    dropBattery(s, e.x + (s.rng.nextDouble() - 0.5) * 40, e.y + 18);
+    dropBattery(s, e.x + (s.rng.nextDouble() - 0.5) * b.batteryDropSpread, e.y + b.batteryDropBelow);
   }
 
   @override
@@ -142,8 +142,8 @@ class ItemRules extends RulesModule {
   Pickup? placeFuel(GameSim s) {
     if (carryingFuel || fuelOnGround != null) return null;
     // If no random spot fits, the corner opposite the generator will do.
-    var x = b.worldWidth - b.fuelWallInset - 30, y = b.hudHeight + b.fuelWallInset + 50;
-    for (var tries = 0; tries < 12; tries++) {
+    var x = b.fuelFallbackX, y = b.fuelFallbackY;
+    for (var tries = 0; tries < b.fuelPlaceTries; tries++) {
       final tx = b.fuelWallInset + s.rng.nextDouble() * (b.worldWidth - 2 * b.fuelWallInset);
       final ty =
           b.hudHeight + b.fuelWallInset + s.rng.nextDouble() * (b.worldHeight - b.hudHeight - 2 * b.fuelWallInset);
@@ -239,11 +239,14 @@ class ItemRules extends RulesModule {
       return;
     }
 
-    // The noise brings more of them over the fence.
+    // The noise brings more of them over the fence, until it starts to
+    // sputter.
     _spawnTimer -= dt;
-    if (_spawnTimer <= 0) {
+    if (_spawnTimer <= 0 && generatorTime > b.generatorQuietTime) {
       _spawnTimer = b.generatorSpawnInterval;
-      s.spawnShade();
+      // Small, quick ones: they reach the light while it is still on, and
+      // burn at its edge.
+      s.enemyRules.spawnShade(s, small: true);
     }
 
     _burnTimer -= dt;

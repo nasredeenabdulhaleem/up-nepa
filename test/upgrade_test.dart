@@ -205,6 +205,103 @@ void main() {
     expect(sim.isLit(u.lampX[0], u.lampY[0]), isTrue);
   });
 
+  test('a Creeper frozen by a lamp is always being burned by it', () {
+    // The light a lamp throws reaches no further than its burn does.
+    expect(b.lampLightRadius, lessThanOrEqualTo(b.lampTouchRadius + b.creeperRadius));
+    final sim = newSim(21);
+    sim.enemyRules.spawnRate = 0;
+    sim.debugSkipToNight(4);
+    sim.invincible = true;
+    sim.enemyRules.spawnRate = 0;
+    final u = sim.upgradeRules;
+    for (var i = 0; i < b.upgradeMaxLevel; i++) {
+      u.apply(sim, Upgrade.rechargeableLamp);
+    }
+    // A ring of Creepers closing in from behind, where the torch is not.
+    final creepers = <Enemy>[
+      for (var i = 0; i < 8; i++)
+        sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px - 150 + i * 40, y: sim.py + 190)!,
+    ];
+    var frozenUnburned = 0.0;
+    final hp = [for (final e in creepers) e.hp];
+    final held = List.filled(creepers.length, 0.0);
+    for (var t = 0.0; t < 30; t += dt) {
+      sim.step(dt, aimUp());
+      for (var i = 0; i < creepers.length; i++) {
+        final e = creepers[i];
+        if (!e.active) continue;
+        // One that has reached the player is the torch's business (the
+        // player cannot be hurt in this test, so it just stands there).
+        final dx = e.x - sim.px, dy = e.y - sim.py;
+        final reached = dx * dx + dy * dy < b.playerGlowRadius * b.playerGlowRadius;
+        // Count how long each stands frozen by lamp light without losing
+        // hit points.
+        if (!reached && e.state == 0 && e.hp == hp[i]) {
+          held[i] += dt;
+          frozenUnburned = math.max(frozenUnburned, held[i]);
+        } else {
+          held[i] = 0;
+          hp[i] = e.hp;
+        }
+      }
+    }
+    expect(frozenUnburned, lessThan(2 * b.lampTick + 0.1), reason: 'no Creeper is held without being burned');
+    for (final e in creepers) {
+      final dx = e.x - sim.px, dy = e.y - sim.py;
+      expect(e.active && dx * dx + dy * dy > b.lampOrbitRadius * b.lampOrbitRadius, isFalse,
+          reason: 'none is still standing out at the lamps after 30 seconds');
+    }
+  });
+
+  test('when nothing can be offered, the bright time still ends by itself', () {
+    final sim = newSim(22);
+    final u = sim.upgradeRules;
+    for (final up in Upgrade.values) {
+      if (up == Upgrade.suya) continue;
+      for (var i = 0; i < b.upgradeMaxLevel; i++) {
+        u.apply(sim, up);
+      }
+    }
+    // Full hearts, so Suya is not offered either: the offer is empty.
+    expect(sim.hearts, b.playerHearts);
+    expect(u.rollOffer(sim), isEmpty);
+    sim.fillMeter();
+    sim.step(dt, SimInput());
+    run(sim, b.silenceTime + b.waveTime + 2 * dt);
+    expect(sim.phase, Phase.bright);
+    expect(sim.offer, isEmpty);
+    expect(sim.picked, isTrue);
+    expect(sim.choosing, isFalse);
+    run(sim, b.brightTime + b.fadeTime + 0.2);
+    expect(sim.phase, Phase.dark);
+    expect(sim.night, 2);
+
+    // Suya can be taken three times and no more (the same limit as the rest).
+    final hungry = newSim(23);
+    for (var i = 0; i < b.upgradeMaxLevel; i++) {
+      hungry.hearts = 1;
+      expect(hungry.upgradeRules.canOffer(hungry, Upgrade.suya), isTrue);
+      hungry.upgradeRules.apply(hungry, Upgrade.suya);
+    }
+    hungry.hearts = 1;
+    expect(hungry.upgradeRules.canOffer(hungry, Upgrade.suya), isFalse);
+  });
+
+  test('a key pressed before the cards appear picks nothing', () {
+    final sim = newSim(24);
+    sim.fillMeter();
+    sim.step(dt, SimInput());
+    final eager = SimInput()..pick = 0;
+    run(sim, b.silenceTime + b.waveTime + 2 * dt, eager);
+    expect(sim.phase, Phase.bright);
+    expect(sim.phaseTime, lessThan(b.upgradeCardDelay));
+    sim.step(dt, eager);
+    expect(sim.picked, isFalse, reason: 'the cards are not on the screen yet');
+    expect(sim.choosing, isFalse);
+    run(sim, b.upgradeCardDelay, eager);
+    expect(sim.picked, isTrue, reason: 'once they are, the same key works');
+  });
+
   test('the coil hurts everything inside its ring and nothing outside', () {
     final sim = newSim(10);
     final u = sim.upgradeRules..apply(sim, Upgrade.mosquitoCoil);

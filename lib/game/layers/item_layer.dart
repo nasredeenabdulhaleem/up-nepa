@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flutter/painting.dart' show FontWeight, TextStyle;
 
 import '../../rules/item_rules.dart';
 import '../../rules/sim.dart';
@@ -51,6 +52,34 @@ class ItemLayer extends ViewLayer {
 
   static const double _hintTime = 5;
 
+  /// Hints go at the right of the top row of the strip below the HUD, beside
+  /// the owned upgrades (see [SimView]). The text is small enough to stay
+  /// clear of a full row of them.
+  static const double _hintY = 100;
+  final Vector2 _hintAt = Vector2(SimView.batteryBar.right, _hintY);
+  final TextPaint _hintText = TextPaint(
+    style: const TextStyle(color: paleBlue, fontSize: 16, fontWeight: FontWeight.w700),
+  );
+  final TextPaint _hintLow = TextPaint(
+    style: const TextStyle(color: _lowOrange, fontSize: 16, fontWeight: FontWeight.w700),
+  );
+
+  // Shapes that never change, made once.
+  static const Rect _genRect = Rect.fromLTWH(-28, -16, 56, 32);
+  static final RRect _genShape = RRect.fromRectAndRadius(_genRect, const Radius.circular(5));
+  static final RRect _cellShape = RRect.fromRectAndRadius(
+    const Rect.fromLTWH(-8, -12, 16, 25),
+    const Radius.circular(3),
+  );
+  static final Rect _gaugeBody = Rect.fromLTWH(
+    SimView.batteryBar.left,
+    SimView.batteryBar.top,
+    SimView.batteryBar.width - 8,
+    SimView.batteryBar.height,
+  );
+  static final RRect _gaugeShape = RRect.fromRectAndRadius(_gaugeBody, const Radius.circular(5));
+  static const Color _safeFloor = Color(0x33FFD45A);
+
   static bool _playing(GameSim s) => s.phase != Phase.ready && s.phase != Phase.gameOver;
 
   @override
@@ -58,7 +87,7 @@ class ItemLayer extends ViewLayer {
     final it = v.sim.itemRules;
     if (it.generatorOn) {
       // The safe floor.
-      v.fill.color = warmYellow.withValues(alpha: 0.2);
+      v.fill.color = _safeFloor;
       canvas.drawCircle(Offset(it.genX, it.genY), it.generatorRadius, v.fill);
     }
     _drawGenerator(canvas, v, it);
@@ -90,10 +119,7 @@ class ItemLayer extends ViewLayer {
     canvas.drawRect(const Rect.fromLTWH(13, -33, 14, 5), v.fill);
     // Body.
     v.fill.color = on ? _genBody : const Color(0xFF9C7A2A);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -16, 56, 32), const Radius.circular(5)),
-      v.fill,
-    );
+    canvas.drawRRect(_genShape, v.fill);
     v.fill.color = _genDark;
     canvas.drawRect(const Rect.fromLTWH(-22, -10, 20, 14), v.fill);
     // Vent slits.
@@ -118,10 +144,7 @@ class ItemLayer extends ViewLayer {
     v.stroke
       ..color = _genDark
       ..strokeWidth = 2.5;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -16, 56, 32), const Radius.circular(5)),
-      v.stroke,
-    );
+    canvas.drawRRect(_genShape, v.stroke);
     canvas.restore();
   }
 
@@ -253,17 +276,11 @@ class ItemLayer extends ViewLayer {
     v.fill.color = _white;
     canvas.drawRect(const Rect.fromLTWH(-3.5, -15, 7, 4), v.fill);
     v.fill.color = _cellGreen;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-8, -12, 16, 25), const Radius.circular(3)),
-      v.fill,
-    );
+    canvas.drawRRect(_cellShape, v.fill);
     v.stroke
       ..color = _cellDark
       ..strokeWidth = 2;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-8, -12, 16, 25), const Radius.circular(3)),
-      v.stroke,
-    );
+    canvas.drawRRect(_cellShape, v.stroke);
     // The plus.
     v.fill.color = _white;
     canvas.drawRect(const Rect.fromLTWH(-5, -1, 10, 3), v.fill);
@@ -296,8 +313,8 @@ class ItemLayer extends ViewLayer {
 
     // The gauge: a battery lying on its side, with the nub on the right.
     const bar = SimView.batteryBar;
-    final body = Rect.fromLTWH(bar.left, bar.top, bar.width - 8, bar.height);
-    final r = RRect.fromRectAndRadius(body, const Radius.circular(5));
+    final body = _gaugeBody;
+    final r = _gaugeShape;
     final low = level < b.batteryLowLevel;
     final Color c = level > 0.6 ? _cellGreen : (low ? _lowRed : _lowOrange);
     v.fill.color = const Color(0xFF1D2452);
@@ -330,8 +347,10 @@ class ItemLayer extends ViewLayer {
 
     if (!_playing(s)) return;
 
-    // First-time teaching.
-    if (!_lowHintShown && low && s.phase == Phase.dark) {
+    // First-time teaching, one hint at a time. Nothing is taught during a
+    // boss fight: there is enough to read, and the hint keeps for later.
+    if (s.bossRules.boss != null || s.phase != Phase.dark) return;
+    if (!_lowHintShown && low) {
       _lowHintShown = true;
       _lowHintUntil = t + _hintTime;
     }
@@ -340,20 +359,9 @@ class ItemLayer extends ViewLayer {
       _fuelHintUntil = t + _hintTime;
     }
     if (t < _lowHintUntil && low) {
-      v.smallText.render(
-        canvas,
-        'LOW BATTERY: find a cell',
-        Vector2(bar.right, b.hudHeight + 22),
-        anchor: Anchor.centerRight,
-      );
-    }
-    if (t < _fuelHintUntil && !it.generatorOn) {
-      v.smallText.render(
-        canvas,
-        'Take the fuel to the gen',
-        Vector2(b.worldWidth / 2, b.hudHeight + 66),
-        anchor: Anchor.center,
-      );
+      _hintLow.render(canvas, 'Low battery: find a cell', _hintAt, anchor: Anchor.centerRight);
+    } else if (t < _fuelHintUntil && !it.generatorOn) {
+      _hintText.render(canvas, 'Fuel! Carry it to the generator', _hintAt, anchor: Anchor.centerRight);
     }
   }
 }

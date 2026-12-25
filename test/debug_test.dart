@@ -1,6 +1,7 @@
-import 'dart:ui';
 
 import 'package:flame/game.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:up_nepa/game/balance.dart' as b;
 import 'package:up_nepa/game/layers/debug_layer.dart';
@@ -121,10 +122,56 @@ void main() {
       final l = DebugLayer();
       expect(tapArea(l, sim, DebugLayer.versionArea, 5), isFalse);
       expect(l.on, isFalse);
-      expect(tapArea(l, sim, DebugLayer.hudArea, 5), isTrue);
+      tapArea(l, sim, DebugLayer.hudArea, 5);
       expect(l.on, isTrue);
-      expect(tapArea(l, sim, DebugLayer.hudArea, 5), isTrue);
+      tapArea(l, sim, DebugLayer.hudArea, 5);
       expect(l.on, isFalse);
+    });
+
+    test('during play, taps on the night number are counted but not swallowed', () {
+      final sim = GameSim(seed: 1)..startRun();
+      final l = DebugLayer();
+      final c = DebugLayer.hudArea.center;
+      for (var i = 0; i < b.debugTapCount; i++) {
+        l.update(0.1);
+        expect(l.tapAt(sim, c.dx, c.dy, pause), isFalse, reason: 'the thumb can still start a drag here');
+      }
+      expect(l.on, isTrue, reason: 'the taps still counted');
+    });
+
+    test('outside play, taps on the night number are swallowed so they do not start a run', () {
+      final sim = GameSim(seed: 1);
+      final l = DebugLayer();
+      final c = DebugLayer.hudArea.center;
+      expect(l.tapAt(sim, c.dx, c.dy, pause), isTrue);
+      sim.startRun();
+      sim.hearts = 1;
+      sim.spawnShade()!
+        ..x = sim.px
+        ..y = sim.py;
+      sim.step(1 / 60, SimInput());
+      expect(sim.phase, Phase.gameOver);
+      expect(l.tapAt(sim, c.dx, c.dy, pause), isTrue);
+    });
+
+    test('the panel steps aside while the upgrade cards are up', () {
+      final sim = GameSim(seed: 1)
+        ..startRun()
+        ..invincible = true;
+      final l = DebugLayer()..toggle();
+      // The third card lies under the panel.
+      const x = 270.0, y = b.debugPanelTop + 40;
+      expect(l.tapAt(sim, x, y, pause), isTrue);
+      sim.fillMeter();
+      final input = SimInput();
+      while (!sim.choosing) {
+        sim.step(1 / 60, input);
+      }
+      expect(l.panelShowing(sim), isFalse);
+      expect(l.tapAt(sim, x, y, pause), isFalse, reason: 'the tap goes through to the card');
+      sim.step(1 / 60, SimInput()..pick = 0);
+      expect(l.panelShowing(sim), isTrue);
+      expect(l.tapAt(sim, x, y, pause), isTrue);
     });
 
     test('taps elsewhere are left alone; the open panel swallows its own', () {
@@ -189,6 +236,14 @@ void main() {
       l.tapAt(sim, 310, top, pause);
       expect(sim.night, b.debugBossNight);
       expect(sim.meter, sim.meterTarget);
+      // UP NEPA with the boss in the compound: it falls, and the huge one plays.
+      sim.step(1 / 60, SimInput());
+      expect(sim.bossRules.boss, isNotNull);
+      l.tapAt(sim, 440, top, pause);
+      expect(sim.bossRules.boss, isNull);
+      expect(sim.hugeUpNepa, isTrue);
+      expect(sim.phase, Phase.silence);
+      sim.debugSkipToNight(1);
       // HIDE.
       expect(l.tapAt(sim, 440, bottom, pause), isTrue);
       expect(l.on, isFalse);
@@ -236,6 +291,34 @@ void main() {
       expect(game.runPaused, isTrue);
       game.togglePause();
       expect(game.runPaused, isFalse);
+    });
+
+    test('pausing or carrying on forgets a pending upgrade key', () {
+      final game = UpNepaGame();
+      game.sim.startRun();
+      game.pendingPick = 1;
+      game.togglePause();
+      expect(game.pendingPick, isNull);
+      game.pendingPick = 2;
+      game.togglePause();
+      expect(game.pendingPick, isNull);
+    });
+
+    test('keys the game does not use are left to the browser', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final game = UpNepaGame();
+      KeyEventResult press(LogicalKeyboardKey key, PhysicalKeyboardKey physical) => game.onKeyEvent(
+            KeyDownEvent(logicalKey: key, physicalKey: physical, timeStamp: Duration.zero),
+            {key},
+          );
+      expect(press(LogicalKeyboardKey.keyW, PhysicalKeyboardKey.keyW), KeyEventResult.handled);
+      expect(press(LogicalKeyboardKey.keyR, PhysicalKeyboardKey.keyR), KeyEventResult.ignored);
+      expect(press(LogicalKeyboardKey.f5, PhysicalKeyboardKey.f5), KeyEventResult.ignored);
+      expect(press(LogicalKeyboardKey.tab, PhysicalKeyboardKey.tab), KeyEventResult.ignored);
+      // A digit only picks while the cards are up.
+      game.sim.startRun();
+      expect(press(LogicalKeyboardKey.digit1, PhysicalKeyboardKey.digit1), KeyEventResult.handled);
+      expect(game.pendingPick, isNull);
     });
 
     test('the debug layer is the last layer and can be reached', () {

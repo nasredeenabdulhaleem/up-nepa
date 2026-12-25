@@ -28,8 +28,14 @@ const int playerHearts = 3;
 /// Safe time after being hit.
 const double hitSafetyTime = 1.3;
 
-/// How hard an enemy is thrown back when it hits the player.
+/// How hard an enemy is thrown back when it hits the player, and how close
+/// it must be to be thrown.
 const double hitKnockback = 320;
+const double hitKnockbackRadius = 90;
+
+/// After the run ends, taps are ignored for this long, so a thumb still on
+/// the screen does not start a new run at once.
+const double gameOverLock = 0.7;
 
 // ── Torch ───────────────────────────────────────────────────────────────────
 const double beamLength = 310;
@@ -37,6 +43,10 @@ const double beamHalfAngle = 30 * math.pi / 180;
 
 /// How fast the torch turns when it aims by itself.
 const double autoAimTurnRate = 7.5;
+
+/// While a boss is in the compound the self-aiming torch stays on it, unless
+/// another enemy comes closer to the player than this.
+const double autoAimBossIgnoreRadius = 150;
 
 /// Seconds between light bolts.
 const double fireInterval = 0.2;
@@ -46,44 +56,64 @@ const double boltDamage = 1;
 const double boltKnockback = 70;
 const int maxBolts = 32;
 
+/// A bolt flies this far past the end of the beam.
+const double boltOvershoot = 40;
+
+/// Knockback dies away at this rate (per second, exponential).
+const double knockbackDecay = 6;
+
+/// How long an enemy flashes white after a hit.
+const double hitFlashTime = 0.1;
+
 // ── Shade ───────────────────────────────────────────────────────────────────
 const double shadeRadius = 16;
 const double shadeHp = 3;
 
 /// Extra hit points per night after the first.
 const double shadeHpPerNight = 0.34;
-const double shadeSpeed = 50;
-const double shadeSpeedPerNight = 6;
+const double shadeSpeed = 58;
+const double shadeSpeedPerNight = 7.5;
 const double shadeSpeedMax = 110;
 
 // ── Spawning ────────────────────────────────────────────────────────────────
 /// Seconds between spawns at the start of night 1.
-const double spawnInterval = 1.25;
+const double spawnInterval = 0.85;
 
 /// Each night multiplies the interval by this.
-const double spawnIntervalNightFactor = 0.9;
+const double spawnIntervalNightFactor = 0.96;
+
+/// In overtime (after the first boss night) each night multiplies it by this
+/// as well, so no run lasts for ever.
+const double spawnIntervalOvertimeFactor = 0.88;
 const double spawnIntervalMin = 0.3;
 
 /// Within one night, spawning speeds up to this share of the interval…
 const double spawnRampTo = 0.6;
 
 /// …over this many seconds.
-const double spawnRampTime = 45;
+const double spawnRampTime = 30;
 
 /// Enemies never spawn closer to the player than this.
 const double spawnMinDistance = 240;
 
+/// Enemies appear this far outside the wall.
+const double spawnOutside = 24;
+
+/// Seconds before the first enemy of night 1, and of every later night.
+const double firstSpawnDelay = 1.0;
+const double firstSpawnDelayLater = 0.6;
+
 /// Most enemies alive at once on night 1, and how many more each night.
-const int enemyCapBase = 10;
-const int enemyCapPerNight = 3;
+const int enemyCapBase = 12;
+const int enemyCapPerNight = 4;
 
 /// Hard limit, whatever the night.
 const int maxEnemies = 48;
 
 // ── Units and the meter ─────────────────────────────────────────────────────
 /// Units needed to fill the meter on night 1, and how many more each night.
-const int meterBase = 18;
-const int meterPerNight = 7;
+const int meterBase = 16;
+const int meterPerNight = 6;
 
 const double unitPickupRadius = 20;
 
@@ -94,6 +124,21 @@ const double unitFlySpeed = 460;
 /// Units vanish after this long on the ground.
 const double unitLifetime = 14;
 const int maxUnits = 64;
+
+/// When one enemy drops several units, they land inside a square this wide.
+const double unitScatter = 40;
+
+// ── Things enemies throw, and warnings on the ground ────────────────────────
+/// Most sparks in the air, and most warnings on the ground, at once.
+const int maxSparks = 48;
+const int maxTelegraphs = 16;
+
+/// A spark's life and size when the thrower does not say.
+const double sparkLife = 3;
+const double sparkRadius = 7;
+
+/// Sparks that fly this far outside the play area are forgotten.
+const double sparkOutside = 40;
 
 // ── UP NEPA! ────────────────────────────────────────────────────────────────
 /// The hush before the light comes back.
@@ -134,6 +179,12 @@ const double shakeUpNepa = 7;
 const double shakeUpNepaTime = 0.6;
 const double shakeHit = 5;
 const double shakeHitTime = 0.25;
+const double shakeBossSlam = 6;
+const double shakeBossSlamTime = 0.3;
+
+/// The boss's huge UP NEPA!.
+const double shakeHugeUpNepa = 13;
+const double shakeHugeUpNepaTime = 1.1;
 
 // ── Battery (shared numbers; the rest are in the battery section below) ─────
 /// With a flat battery the beam keeps this share of its length…
@@ -224,6 +275,9 @@ const int bigShadeSplitMax = 3;
 
 /// How hard the small Shades are thrown apart.
 const double bigShadeSplitPush = 150;
+
+/// Most Big Shades that can die in the same step and still all split.
+const int maxSplits = 8;
 const int bigShadeUnits = 1;
 const int scoreBigShade = 40;
 
@@ -293,7 +347,7 @@ const int bossFirstNight = 5;
 const int bossEvery = 5;
 
 const double bossRadius = 46;
-const double bossHp = 110;
+const double bossHp = 230;
 
 /// Each return (night 10, 15, …) adds this share of the first hit points.
 const double bossHpPerReturn = 0.6;
@@ -310,6 +364,24 @@ const double bossHomeY = 260;
 /// The warning circle where it lands is this much wider than the boss.
 const double bossLandMargin = 14;
 
+/// While the boss is in the compound, ordinary enemies come over the fence
+/// at this share of the usual rate.
+const double bossFightSpawnRate = 0;
+
+/// …and stop coming while this many (not counting the boss) are alive.
+const int bossFightEnemyCap = 6;
+
+/// Each time the boss loses this share of its hit points, a battery cell is
+/// knocked out of it, so a long fight does not end in the dark. The cell
+/// lands this far below it.
+const double bossCellShare = 0.2;
+const double bossCellDrop = 95;
+
+/// When it lands, every ordinary enemy runs for the fence: this fast, for
+/// this long, and then it is gone (no score, no units).
+const double bossScareSpeed = 430;
+const double bossScareTime = 0.7;
+
 /// It wanders inside this band of the upper compound (centre of the boss).
 const double bossZoneTop = 215;
 const double bossZoneBottom = 430;
@@ -322,20 +394,20 @@ const double bossWanderTime = 4.0;
 const double bossWanderSpread = 260;
 
 /// Free time between attacks, when the player can shoot in peace.
-const double bossPause = 1.7;
-const double bossAngryPauseFactor = 0.6;
+const double bossPause = 1.0;
+const double bossAngryPauseFactor = 0.5;
 
 /// Each return multiplies the pause by this, down to the minimum.
 const double bossReturnPauseFactor = 0.85;
 const double bossPauseMin = 0.55;
 
 /// Ground slam: warning circles at and near the player.
-const double bossSlamWarn = 1.15;
-const double bossSlamWarnAngry = 0.95;
-const double bossSlamRadius = 76;
-const int bossSlamCircles = 2;
-const int bossSlamCirclesAngry = 3;
-const int bossSlamMaxCircles = 3;
+const double bossSlamWarn = 1.0;
+const double bossSlamWarnAngry = 0.85;
+const double bossSlamRadius = 82;
+const int bossSlamCircles = 3;
+const int bossSlamCirclesAngry = 4;
+const int bossSlamMaxCircles = 4;
 
 /// The extra circles land this far from the player.
 const double bossSlamSpreadMin = 95;
@@ -346,27 +418,27 @@ const double bossSlamSquashTime = 0.3;
 
 /// Sparks: a wind-up, then rings thrown outwards.
 const double bossSparkWarn = 0.95;
-const int bossSparkCount = 9;
-const int bossSparkAngryExtra = 2;
+const int bossSparkCount = 12;
+const int bossSparkAngryExtra = 3;
 const int bossSparkPerReturn = 1;
-const int bossSparkMax = 14;
+const int bossSparkMax = 16;
 
 /// Rings per attack, and the gap between them.
 const int bossSparkVolleys = 1;
 const int bossSparkVolleysAngry = 2;
 const double bossSparkVolleyGap = 0.55;
-const double bossSparkSpeed = 115;
+const double bossSparkSpeed = 145;
 const double bossSparkLife = 6.5;
 const double bossSparkRadius = 7;
 
 /// Summon: Shades over the fence.
 const double bossSummonWarn = 0.85;
-const int bossSummonCount = 2;
+const int bossSummonCount = 1;
 const int bossSummonAngryExtra = 1;
-const int bossSummonMax = 4;
+const int bossSummonMax = 3;
 
 /// Most summoned Shades alive at once.
-const int bossSummonMaxAlive = 5;
+const int bossSummonMaxAlive = 4;
 
 /// Look: the pool of light around the boss.
 const double bossLightRadius = 120;
@@ -405,8 +477,13 @@ const double lampOrbitSpeed = 2.4;
 /// An enemy this close to a lamp (plus its own radius) is burned.
 const double lampTouchRadius = 20;
 
-/// Points this close to a lamp count as lit.
-const double lampLightRadius = 66;
+/// Points this close to a lamp count as lit. Kept no larger than the burn
+/// reach on a Creeper (lampTouchRadius + creeperRadius), so a Creeper frozen
+/// by a lamp is always being burned by it.
+const double lampLightRadius = 32;
+
+/// Look only: how wide the soft pool of light round a lamp is drawn.
+const double lampGlowRadius = 56;
 
 /// Seconds between burns, and the damage of each.
 const double lampTick = 0.2;
@@ -456,10 +533,10 @@ const int suyaHearts = 1;
 
 // ── Battery ─────────────────────────────────────────────────────────────────
 /// Seconds for a full battery to run flat in the dark (before upgrades).
-const double batteryLife = 65;
+const double batteryLife = 44;
 
 /// Charge given back when UP NEPA! happens. Small on purpose: cells matter.
-const double batteryUpNepaTopUp = 0.2;
+const double batteryUpNepaTopUp = 0.15;
 
 /// Below this the gauge turns red and the first-time hint shows.
 const double batteryLowLevel = 0.35;
@@ -470,8 +547,8 @@ const double batteryPickupCharge = 0.35;
 
 /// Chance that a killed enemy drops a cell: with a full battery, and with a
 /// flat one. In between it slides, so a player in trouble is never starved.
-const double batteryDropChanceFull = 0.02;
-const double batteryDropChanceFlat = 0.2;
+const double batteryDropChanceFull = 0.01;
+const double batteryDropChanceFlat = 0.11;
 
 /// Most cells lying on the ground at once.
 const int maxBatteryPickups = 2;
@@ -485,6 +562,11 @@ const double pickupRadius = 22;
 /// Pickups slide to the player from this far away.
 const double pickupMagnetRadius = 64;
 const double pickupFlySpeed = 300;
+
+/// A dropped cell lands a little to one side of the enemy and below it, so
+/// it does not hide under the unit.
+const double batteryDropSpread = 40;
+const double batteryDropBelow = 18;
 
 // ── Fuel can ────────────────────────────────────────────────────────────────
 /// The first night a fuel can appears on.
@@ -502,6 +584,14 @@ const double fuelMinFromGenerator = 380;
 const double fuelMinFromPlayer = 220;
 const double fuelWallInset = 60;
 
+/// Where the can goes when no random spot fits: the corner opposite the
+/// generator.
+const double fuelFallbackX = worldWidth - fuelWallInset - 30;
+const double fuelFallbackY = hudHeight + fuelWallInset + 50;
+
+/// How many random spots are tried first.
+const int fuelPlaceTries = 12;
+
 // ── Generator ───────────────────────────────────────────────────────────────
 /// Where the generator sits: the bottom-left corner.
 const double genX = 70;
@@ -518,7 +608,7 @@ const double generatorRadius = 120;
 const double generatorWarnTime = 3;
 
 /// Enemies touching the circle burn: damage per tick, and seconds per tick.
-const double generatorBurnDamage = 0.6;
+const double generatorBurnDamage = 1.0;
 const double generatorBurnTick = 0.5;
 
 /// How far outside the edge the burn reaches, and how far the light counts
@@ -532,7 +622,11 @@ const double generatorPushSpeed = 400;
 const double generatorStartKnockback = 420;
 
 /// The noise brings one extra enemy over the fence this often.
-const double generatorSpawnInterval = 0.5;
+const double generatorSpawnInterval = 0.45;
+
+/// In its last seconds it sputters and calls no more of them, so the ones
+/// already on their way are all that is left when the light goes.
+const double generatorQuietTime = 4;
 
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -48,8 +48,16 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   /// Pause or carry on. Does nothing when no run is on.
   void togglePause() {
-    if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = !runPaused;
+    if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) _setPaused(!runPaused);
   }
+
+  void _setPaused(bool paused) {
+    runPaused = paused;
+    // A key pressed just before or during the pause must not pick an upgrade
+    // when the game carries on.
+    pendingPick = null;
+  }
+
   double _accumulator = 0;
 
   // Screen shake.
@@ -89,6 +97,8 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   }
 
   void _shake(double size, double time) {
+    // A small shake never cuts a bigger one short.
+    if (_shakeTime > 0 && _shakeSize * (_shakeTime / _shakeLength) > size) return;
     _shakeSize = size;
     _shakeTime = _shakeLength = time;
   }
@@ -110,8 +120,19 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       _startRequested = false;
       pendingPick = null;
       for (final event in sim.events) {
-        if (event == SimEvent.upNepa) _shake(b.shakeUpNepa, b.shakeUpNepaTime);
-        if (event == SimEvent.playerHit) _shake(b.shakeHit, b.shakeHitTime);
+        switch (event) {
+          case SimEvent.upNepa:
+            if (sim.hugeUpNepa) {
+              _shake(b.shakeHugeUpNepa, b.shakeHugeUpNepaTime);
+            } else {
+              _shake(b.shakeUpNepa, b.shakeUpNepaTime);
+            }
+          case SimEvent.playerHit:
+            _shake(b.shakeHit, b.shakeHitTime);
+          case SimEvent.bossSlam:
+            _shake(b.shakeBossSlam, b.shakeBossSlamTime);
+          default:
+        }
       }
     }
   }
@@ -148,10 +169,9 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     for (final l in view.layers.reversed) {
       if (l.tap(view, w.x, w.y)) return;
     }
-    if (runPaused) {
-      runPaused = false;
-      return;
-    }
+    // The tap that carries on from a pause can go straight into a drag: the
+    // thumb does not have to lift and press again.
+    if (runPaused) _setPaused(false);
     if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
       _startRequested = true;
     }
@@ -203,26 +223,51 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
 
+  /// Every key the game uses. Anything else is left to the browser.
+  static final Set<LogicalKeyboardKey> gameKeys = {
+    LogicalKeyboardKey.keyW,
+    LogicalKeyboardKey.keyA,
+    LogicalKeyboardKey.keyS,
+    LogicalKeyboardKey.keyD,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.escape,
+    LogicalKeyboardKey.keyP,
+    LogicalKeyboardKey.backquote,
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.enter,
+  };
+
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     _keys
       ..clear()
       ..addAll(keysPressed);
+    final key = event.logicalKey;
+    if (!gameKeys.contains(key)) return KeyEventResult.ignored;
+    // With Ctrl, Alt or the command key held it is a browser shortcut.
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isMetaPressed || keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
     if (event is KeyDownEvent) {
-      final key = event.logicalKey;
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
         togglePause();
       } else if (key == LogicalKeyboardKey.backquote) {
         debugLayer.toggle();
-      } else if (key == LogicalKeyboardKey.digit1) {
-        pendingPick = 0;
-      } else if (key == LogicalKeyboardKey.digit2) {
-        pendingPick = 1;
-      } else if (key == LogicalKeyboardKey.digit3) {
-        pendingPick = 2;
+      } else if (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.digit2 || key == LogicalKeyboardKey.digit3) {
+        // Only while the cards are up and the game is running.
+        if (!runPaused && sim.choosing) {
+          pendingPick = key == LogicalKeyboardKey.digit1 ? 0 : (key == LogicalKeyboardKey.digit2 ? 1 : 2);
+        }
       } else if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
         if (runPaused) {
-          runPaused = false;
+          _setPaused(false);
         } else if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
           _startRequested = true;
         }
@@ -240,7 +285,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       _movePointer = _aimPointer = null;
       _stickX = _stickY = 0;
       _touchAim = null;
-      if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = true;
+      if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) _setPaused(true);
     }
   }
 }

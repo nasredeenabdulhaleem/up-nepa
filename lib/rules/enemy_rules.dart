@@ -37,7 +37,7 @@ class EnemyRules extends RulesModule {
   // Big Shades that died and have not split yet. They split at the start of
   // the next step, so nothing takes a place in the pool while the core is
   // still telling the other modules about the death.
-  static const int _maxSplits = 8;
+  static const int _maxSplits = b.maxSplits;
   final List<double> _splitX = List.filled(_maxSplits, 0);
   final List<double> _splitY = List.filled(_maxSplits, 0);
   int _splits = 0;
@@ -57,20 +57,23 @@ class EnemyRules extends RulesModule {
 
   @override
   void reset(GameSim s) {
-    _spawnTimer = 1.0;
+    _spawnTimer = b.firstSpawnDelay;
     _splits = 0;
     spawnRate = 1;
   }
 
   @override
   void nightStart(GameSim s) {
-    _spawnTimer = s.night == 1 ? 1.0 : 0.6;
+    _spawnTimer = s.night == 1 ? b.firstSpawnDelay : b.firstSpawnDelayLater;
     _splits = 0;
     spawnRate = 1;
   }
 
   double _spawnInterval(GameSim s) {
-    final perNight = b.spawnInterval * math.pow(b.spawnIntervalNightFactor, s.night - 1);
+    final early = math.min(s.night, b.bossFirstNight);
+    final perNight = b.spawnInterval *
+        math.pow(b.spawnIntervalNightFactor, early - 1) *
+        math.pow(b.spawnIntervalOvertimeFactor, s.night - early);
     final ramp = 1 - (1 - b.spawnRampTo) * math.min(1.0, s.phaseTime / b.spawnRampTime);
     return math.max(b.spawnIntervalMin, perNight * ramp);
   }
@@ -330,6 +333,37 @@ class EnemyRules extends RulesModule {
     s.walkToward(e, s.px, s.py, dt);
   }
 
+  /// How far along its line a Wire Snake at ([x], [y]) heading ([vx], [vy])
+  /// can go before it would touch the running generator's circle. Infinity
+  /// when the generator is off or the line misses the circle.
+  double _reachToGenerator(GameSim s, double x, double y, double vx, double vy) {
+    if (!s.itemRules.generatorOn) return double.infinity;
+    final ox = x - b.genX, oy = y - b.genY;
+    final r = b.generatorRadius + b.snakeRadius;
+    final along = ox * vx + oy * vy;
+    final c = ox * ox + oy * oy - r * r;
+    // Already touching it: no dash at all.
+    if (c <= 0) return 0;
+    final disc = along * along - c;
+    if (along >= 0 || disc <= 0) return double.infinity;
+    return math.max(0, -along - math.sqrt(disc));
+  }
+
+  /// The warning line that belongs to this sparking snake, or null.
+  Telegraph? _snakeLine(GameSim s, Enemy e) {
+    for (final t in s.telegraphs) {
+      if (t.active && t.line && t.x == e.x && t.y == e.y) return t;
+    }
+    return null;
+  }
+
+  void _snakeRest(Enemy e) {
+    e
+      ..state = snakeRest
+      ..timer = b.snakeRestTime
+      ..knockbackScale = b.snakeKnockback;
+  }
+
   void _snake(GameSim s, Enemy e, double dt) {
     const minX = b.wallMargin, maxX = b.worldWidth - b.wallMargin;
     const minY = b.hudHeight + b.wallMargin, maxY = b.worldHeight - b.wallMargin;
@@ -351,6 +385,13 @@ class EnemyRules extends RulesModule {
         if (e.vx < -0.001) len = math.min(len, (minX - e.x) / e.vx);
         if (e.vy > 0.001) len = math.min(len, (maxY - e.y) / e.vy);
         if (e.vy < -0.001) len = math.min(len, (minY - e.y) / e.vy);
+        // The generator's circle is safe: the dash stops at its edge.
+        len = math.min(len, _reachToGenerator(s, e.x, e.y, e.vx, e.vy));
+        if (len < b.snakeRadius) {
+          // No room for a dash from here (it is up against the safe circle).
+          s.walkToward(e, s.px, s.py, dt);
+          return;
+        }
         e
           ..wobble = len
           ..state = snakeWarn
@@ -360,6 +401,27 @@ class EnemyRules extends RulesModule {
           ..ky = 0;
         s.warnLine(e.x, e.y, e.x + e.vx * len, e.y + e.vy * len, b.snakeWarnWidth, b.snakeWarnTime);
       case snakeWarn:
+        // The generator may have started since the line was drawn: shorten
+        // the line so it still tells the truth.
+        final reach = _reachToGenerator(s, e.x, e.y, e.vx, e.vy);
+        if (reach < e.wobble) {
+          e.wobble = reach;
+          final line = _snakeLine(s, e);
+          if (line != null) {
+            if (reach <= 0) {
+              line.active = false;
+            } else {
+              line
+                ..x2 = e.x + e.vx * reach
+                ..y2 = e.y + e.vy * reach;
+            }
+          }
+          if (reach <= 0) {
+            // It is inside the circle itself. Call the dash off.
+            _snakeRest(e);
+            return;
+          }
+        }
         e.timer -= dt;
         if (e.timer > 0) return;
         e
@@ -367,15 +429,19 @@ class EnemyRules extends RulesModule {
           ..timer = e.wobble / b.snakeDashSpeed;
         s.events.add(SimEvent.snakeDash);
       case snakeDash:
-        final t = math.min(dt, e.timer);
+        var t = math.min(dt, e.timer);
+        // A generator that starts in the middle of a dash still stops it.
+        final reach = _reachToGenerator(s, e.x, e.y, e.vx, e.vy);
+        var stopped = false;
+        if (reach < b.snakeDashSpeed * t) {
+          t = reach / b.snakeDashSpeed;
+          stopped = true;
+        }
         e.x += e.vx * b.snakeDashSpeed * t;
         e.y += e.vy * b.snakeDashSpeed * t;
         e.timer -= dt;
-        if (e.timer > 0) return;
-        e
-          ..state = snakeRest
-          ..timer = b.snakeRestTime
-          ..knockbackScale = b.snakeKnockback;
+        if (e.timer > 0 && !stopped) return;
+        _snakeRest(e);
       default:
         e.timer -= dt;
         if (e.timer <= 0) e.state = snakeApproach;
@@ -385,13 +451,16 @@ class EnemyRules extends RulesModule {
   // ── Deaths ────────────────────────────────────────────────────────────────
 
   @override
-  void enemyKilled(GameSim s, Enemy e, {required bool byWave}) {
+  void enemyLeft(GameSim s, Enemy e) {
     if (e.kind == EnemyKind.wireSnake && e.state == snakeWarn) {
       // The dash will never come, so take its line off the ground.
-      for (final t in s.telegraphs) {
-        if (t.active && t.line && t.x == e.x && t.y == e.y) t.active = false;
-      }
+      _snakeLine(s, e)?.active = false;
     }
+  }
+
+  @override
+  void enemyKilled(GameSim s, Enemy e, {required bool byWave}) {
+    enemyLeft(s, e);
     if (e.kind == EnemyKind.bigShade && !byWave && _splits < _maxSplits) {
       _splitX[_splits] = e.x;
       _splitY[_splits] = e.y;

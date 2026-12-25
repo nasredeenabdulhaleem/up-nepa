@@ -24,11 +24,18 @@ const Color shadeEdge = Color(0xFF7B4DFF);
 const Color heartColor = Color(0xFFFF5A6E);
 const Color paleBlue = Color(0xFFB8C0FF);
 
-/// Draws the whole game from the state of the [GameSim]. Phase 3 uses plain
-/// shapes only.
+/// Draws the whole game from the state of the [GameSim]. Plain shapes only
+/// until phase 5.
 ///
 /// Darkness is one offscreen layer: a dark sheet with holes cut out of it for
 /// the torch beam and the small lights. No blurs.
+///
+/// The strip just below the HUD (y 84 to 150) is laid out like this, and
+/// every layer keeps to it:
+///  * y 90 to 110, left: the row of owned upgrades (upgrade layer).
+///  * y 90 to 110, right: first-time hints about items (item layer).
+///  * y 114 to 150, centre: the boss's name and health bar (boss layer), or,
+///    when there is no boss, one short line from this class.
 class SimView extends Component with HasGameReference<UpNepaGame> {
   GameSim get sim => game.sim;
 
@@ -40,7 +47,39 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
   static const Rect meterBar = Rect.fromLTWH(16, 50, 390, 22);
   static const Rect batteryBar = Rect.fromLTWH(418, 50, 106, 22);
 
+  /// Where the centre line of the strip below the HUD goes (see above).
+  static const double stripLineY = 130;
+
   static const Rect _area = Rect.fromLTWH(0, 0, b.worldWidth, b.worldHeight);
+  static final RRect _meterShape = RRect.fromRectAndRadius(meterBar, const Radius.circular(6));
+
+  static const Color _warnColor = Color(0xFFFF5A3D);
+  static const Color _warnFaint = Color(0x33FF5A3D);
+  static const Color _warnLine = Color(0x40FF5A3D);
+  static const Color _warnFill = Color(0x73FF5A3D);
+  static const Color _warnLineFill = Color(0x99FF5A3D);
+  static const Color _brightWash = Color(0x1FFFD45A);
+  static const Color _dimSheet = Color(0xB30B1030);
+
+  /// One unit, centred on the origin.
+  static final Path _unitShape = Path()
+    ..moveTo(0, -9)
+    ..lineTo(7, 0)
+    ..lineTo(0, 9)
+    ..lineTo(-7, 0)
+    ..close();
+
+  // Fixed places for text, made once.
+  static const double _cx = b.worldWidth / 2;
+  final Vector2 _nightAt = Vector2(_cx, 26);
+  final Vector2 _scoreAt = Vector2(b.worldWidth - 16, 26);
+  final Vector2 _stripAt = Vector2(_cx, stripLineY);
+  final Vector2 _at = Vector2.zero();
+  final Vector2 _zero = Vector2.zero();
+
+  // HUD words, rebuilt only when the number behind them changes.
+  int _nightShown = -1, _scoreShown = -1, _survivedShown = -1;
+  String _nightLabel = '', _scoreLabel = '', _gameOverScore = '', _survivedLabel = '';
 
   final Paint fill = Paint();
   final Paint stroke = Paint()..style = PaintingStyle.stroke;
@@ -143,12 +182,14 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
       l.under(canvas, this);
     }
     _drawBolts(canvas);
-    _drawSparks(canvas);
     _drawPlayer(canvas);
     _drawDarkness(canvas);
     for (final l in layers) {
       l.over(canvas, this);
     }
+    // Sparks glow: they are drawn on top of the darkness so they can be
+    // seen, and dodged, anywhere.
+    _drawSparks(canvas);
     _drawUnits(canvas);
     _drawTelegraphs(canvas);
     _drawWave(canvas);
@@ -189,7 +230,7 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
       stroke,
     );
     if (sim.phase == Phase.bright || sim.phase == Phase.fading) {
-      fill.color = warmYellow.withValues(alpha: 0.12);
+      fill.color = _brightWash;
       canvas.drawRect(_area, fill);
     }
   }
@@ -223,14 +264,14 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     for (final t in sim.telegraphs) {
       if (!t.active) continue;
       final share = (t.age / t.duration).clamp(0.0, 1.0);
-      const c = Color(0xFFFF5A3D);
+      const c = _warnColor;
       if (t.line) {
         stroke
-          ..color = c.withValues(alpha: 0.25)
+          ..color = _warnLine
           ..strokeWidth = t.size
           ..strokeCap = StrokeCap.round;
         canvas.drawLine(Offset(t.x, t.y), Offset(t.x2, t.y2), stroke);
-        stroke.color = c.withValues(alpha: 0.6);
+        stroke.color = _warnLineFill;
         canvas.drawLine(
           Offset(t.x, t.y),
           Offset(t.x + (t.x2 - t.x) * share, t.y + (t.y2 - t.y) * share),
@@ -238,9 +279,9 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
         );
         stroke.strokeCap = StrokeCap.butt;
       } else {
-        fill.color = c.withValues(alpha: 0.2);
+        fill.color = _warnFaint;
         canvas.drawCircle(Offset(t.x, t.y), t.size, fill);
-        fill.color = c.withValues(alpha: 0.45);
+        fill.color = _warnFill;
         canvas.drawCircle(Offset(t.x, t.y), t.size * share, fill);
         stroke
           ..color = c
@@ -323,20 +364,17 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
   }
 
   void _drawUnits(Canvas canvas) {
+    fill.color = warmYellow;
     for (final u in sim.units) {
       if (!u.active) continue;
       // Blink before vanishing.
       final left = b.unitLifetime - u.age;
       if (left < 3 && (u.age * 8).floor().isOdd) continue;
       final bob = math.sin(time * 6 + u.x) * 2;
-      final path = Path()
-        ..moveTo(u.x, u.y - 9 + bob)
-        ..lineTo(u.x + 7, u.y + bob)
-        ..lineTo(u.x, u.y + 9 + bob)
-        ..lineTo(u.x - 7, u.y + bob)
-        ..close();
-      fill.color = warmYellow;
-      canvas.drawPath(path, fill);
+      canvas.save();
+      canvas.translate(u.x, u.y + bob);
+      canvas.drawPath(_unitShape, fill);
+      canvas.restore();
     }
   }
 
@@ -357,12 +395,22 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
       fill.color = i < sim.hearts ? heartColor : const Color(0xFF3A3F66);
       canvas.drawCircle(Offset(26 + i * 30, 26), 11, fill);
     }
-    hudText.render(canvas, 'NIGHT ${sim.night}', Vector2(b.worldWidth / 2, 26), anchor: Anchor.center);
-    hudText.render(canvas, '${sim.score}', Vector2(b.worldWidth - 16, 26), anchor: Anchor.centerRight);
+    if (sim.night != _nightShown) {
+      _nightShown = sim.night;
+      // After the first boss the run is in overtime, and the HUD says so.
+      _nightLabel = sim.overtime ? 'OVERTIME ${sim.night}' : 'NIGHT ${sim.night}';
+    }
+    if (sim.score != _scoreShown) {
+      _scoreShown = sim.score;
+      _scoreLabel = '${sim.score}';
+      _gameOverScore = 'Score ${sim.score}';
+    }
+    hudText.render(canvas, _nightLabel, _nightAt, anchor: Anchor.center);
+    hudText.render(canvas, _scoreLabel, _scoreAt, anchor: Anchor.centerRight);
 
     // The prepaid meter.
     const bar = meterBar;
-    final r = RRect.fromRectAndRadius(bar, const Radius.circular(6));
+    final r = _meterShape;
     fill.color = const Color(0xFF1D2452);
     canvas.drawRRect(r, fill);
     final lit = sim.phase == Phase.wave || sim.phase == Phase.bright || sim.phase == Phase.fading;
@@ -380,17 +428,37 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     canvas.drawRRect(r, stroke);
   }
 
+  void _text(Canvas canvas, TextPaint paint, String text, double x, double y) {
+    _at.setValues(x, y);
+    paint.render(canvas, text, _at, anchor: Anchor.center);
+  }
+
   void _drawMessages(Canvas canvas) {
-    final cx = b.worldWidth / 2;
+    const cx = _cx;
+    final paused = game.runPaused && sim.phase != Phase.ready && sim.phase != Phase.gameOver;
+    if (paused) {
+      // The pause screen stands alone: no title, no cards, no other words
+      // underneath it.
+      fill.color = _dimSheet;
+      canvas.drawRect(_area, fill);
+      _text(canvas, bigText, 'PAUSED', cx, 420);
+      _text(canvas, smallText, 'Tap, or press P, to carry on', cx, 480);
+      return;
+    }
     switch (sim.phase) {
       case Phase.ready:
-        titleText.render(canvas, 'UP NEPA!', Vector2(cx, 330), anchor: Anchor.center);
-        bigText.render(canvas, 'TAP TO PLAY', Vector2(cx, 520), anchor: Anchor.center);
-        smallText.render(canvas, 'Drag to move. The torch aims itself.', Vector2(cx, 580), anchor: Anchor.center);
-        smallText.render(canvas, 'build $buildLabel', Vector2(cx, b.worldHeight - 30), anchor: Anchor.center);
+        _text(canvas, titleText, 'UP NEPA!', cx, 330);
+        _text(canvas, bigText, 'TAP TO PLAY', cx, 520);
+        _text(canvas, smallText, 'Drag to move. The torch aims itself.', cx, 580);
+        _text(canvas, smallText, 'build $buildLabel', cx, b.worldHeight - 30);
       case Phase.dark:
+        // One short line in the strip below the HUD. The boss's name and
+        // bar use the same place, so nothing is said while it is here.
+        if (sim.bossRules.boss != null) break;
         if (sim.night == 1 && sim.phaseTime < 6) {
-          smallText.render(canvas, 'Collect units. Fill the meter.', Vector2(cx, 120), anchor: Anchor.center);
+          smallText.render(canvas, 'Collect units. Fill the meter.', _stripAt, anchor: Anchor.center);
+        } else if (sim.night == b.bossFirstNight + 1 && sim.phaseTime < 4) {
+          hudText.render(canvas, 'OVERTIME! How long can you last?', _stripAt, anchor: Anchor.center);
         }
       case Phase.wave:
       case Phase.bright:
@@ -401,33 +469,26 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
           canvas.save();
           canvas.translate(cx, 400);
           canvas.scale(pop);
-          titleText.render(canvas, 'UP NEPA!', Vector2.zero(), anchor: Anchor.center);
+          titleText.render(canvas, 'UP NEPA!', _zero, anchor: Anchor.center);
           canvas.restore();
         } else {
-          smallText.render(canvas, 'Breathe…', Vector2(cx, 120), anchor: Anchor.center);
+          smallText.render(canvas, 'Breathe…', _stripAt, anchor: Anchor.center);
         }
       case Phase.gameOver:
-        fill.color = nightBlue.withValues(alpha: 0.7);
+        fill.color = _dimSheet;
         canvas.drawRect(_area, fill);
-        bigText.render(canvas, 'THE DARK GOT YOU', Vector2(cx, 340), anchor: Anchor.center);
-        hudText.render(canvas, 'Score ${sim.score}', Vector2(cx, 420), anchor: Anchor.center);
-        hudText.render(
-          canvas,
-          sim.nightsSurvived == 1 ? 'Survived 1 night' : 'Survived ${sim.nightsSurvived} nights',
-          Vector2(cx, 460),
-          anchor: Anchor.center,
-        );
-        if (sim.phaseTime > 0.7) {
-          bigText.render(canvas, 'TAP TO PLAY AGAIN', Vector2(cx, 580), anchor: Anchor.center);
+        if (sim.nightsSurvived != _survivedShown) {
+          _survivedShown = sim.nightsSurvived;
+          _survivedLabel = sim.nightsSurvived == 1 ? 'Survived 1 night' : 'Survived ${sim.nightsSurvived} nights';
+        }
+        _text(canvas, bigText, 'THE DARK GOT YOU', cx, 340);
+        _text(canvas, hudText, _gameOverScore, cx, 420);
+        _text(canvas, hudText, _survivedLabel, cx, 460);
+        if (sim.phaseTime > b.gameOverLock) {
+          _text(canvas, bigText, 'TAP TO PLAY AGAIN', cx, 580);
         }
       default:
         break;
-    }
-    if (game.runPaused && sim.phase != Phase.ready && sim.phase != Phase.gameOver) {
-      fill.color = nightBlue.withValues(alpha: 0.7);
-      canvas.drawRect(_area, fill);
-      bigText.render(canvas, 'PAUSED', Vector2(cx, 420), anchor: Anchor.center);
-      smallText.render(canvas, 'Tap, or press P, to carry on', Vector2(cx, 480), anchor: Anchor.center);
     }
   }
 }

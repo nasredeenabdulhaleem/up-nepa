@@ -268,7 +268,7 @@ class UpgradeRules extends RulesModule {
     Enemy? best, bestTaken;
     var bestD = double.infinity, bestTakenD = double.infinity;
     for (final e in s.enemies) {
-      if (!e.active) continue;
+      if (!e.active || e.flee > 0) continue;
       final rx = e.x - s.px, ry = e.y - s.py;
       final reach = b.slipperRange + e.radius;
       if (rx * rx + ry * ry > reach * reach) continue;
@@ -332,7 +332,7 @@ class UpgradeRules extends RulesModule {
       if (!hunt || sl.age > b.slipperMaxFlight) sl.returning = true;
       if (!sl.returning) {
         var t = sl.target;
-        if (t == null || !t.active) {
+        if (t == null || !t.active || t.flee > 0) {
           t = sl.target = _slipperTarget(s, sl.x, sl.y);
           if (t == null) sl.returning = true;
         }

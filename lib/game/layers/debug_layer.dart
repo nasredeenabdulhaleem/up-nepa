@@ -182,6 +182,10 @@ class DebugLayer extends ViewLayer {
 
   static bool _playing(GameSim sim) => sim.phase != Phase.ready && sim.phase != Phase.gameOver;
 
+  /// The panel steps aside while the upgrade cards are up: it would cover
+  /// the third card and swallow its tap. It comes back after the pick.
+  bool panelShowing(GameSim sim) => on && !sim.choosing;
+
   // ── Taps ──────────────────────────────────────────────────────────────────
 
   @override
@@ -190,7 +194,7 @@ class DebugLayer extends ViewLayer {
   /// The tap handling, apart from the game so it can be tested.
   bool tapAt(GameSim sim, double x, double y, void Function() togglePause) {
     final at = Offset(x, y);
-    if (on && panel.contains(at)) {
+    if (panelShowing(sim) && panel.contains(at)) {
       for (final button in _buttons) {
         if (button.rect.contains(at)) {
           _press(button.action, sim);
@@ -208,7 +212,10 @@ class DebugLayer extends ViewLayer {
     if (version || hudArea.contains(at)) {
       _dotY = version ? versionArea.top + 4 : hudArea.bottom + 2;
       if (taps.tap(_clock)) toggle();
-      return true;
+      // During play the tap is counted but not swallowed, so a thumb that
+      // lands on the night number still moves the player. Outside play it is
+      // swallowed, so the secret taps do not start a run.
+      return !_playing(sim);
     }
     return false;
   }
@@ -225,7 +232,7 @@ class DebugLayer extends ViewLayer {
         sim.debugSkipToNight(b.debugBossNight);
         sim.fillMeter();
       case _Action.upNepa:
-        sim.fillMeter();
+        sim.debugUpNepa();
       case _Action.god:
         sim.invincible = !sim.invincible;
       case _Action.heart:
@@ -242,7 +249,7 @@ class DebugLayer extends ViewLayer {
   void hud(Canvas canvas, SimView v) {
     if (!_playing(v.sim)) return;
     v.stroke
-      ..color = paleBlue.withValues(alpha: 0.35)
+      ..color = const Color(0x59B8C0FF)
       ..strokeWidth = 1.5;
     canvas.drawRRect(_pauseShape, v.stroke);
     v.fill.color = paleBlue;
@@ -265,9 +272,8 @@ class DebugLayer extends ViewLayer {
     for (var i = 0; i < dots; i++) {
       canvas.drawCircle(Offset(b.worldWidth / 2 + (i - (dots - 1) / 2) * 9, _dotY), 2.5, v.fill);
     }
-    if (!on) return;
-
     final sim = v.sim;
+    if (!panelShowing(sim)) return;
     if (_textAge >= b.debugTextRefresh) {
       _textAge = 0;
       _writeText(sim);

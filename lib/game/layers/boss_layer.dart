@@ -27,9 +27,10 @@ class BossLayer extends ViewLayer {
   static const Color _arcColor = Color(0xFFC8F2FF);
   static const Color _white = Color(0xFFFFFFFF);
 
-  /// Where the health bar goes, just below the HUD strip.
-  static const Rect _bar = Rect.fromLTRB(120, 116, 420, 130);
-  static const double _nameY = 104;
+  /// The name and the health bar sit in the lower part of the strip below
+  /// the HUD (see [SimView]), clear of the row of owned upgrades above them.
+  static const Rect _bar = Rect.fromLTRB(120, 134, 420, 148);
+  static const double _nameY = 122;
 
   static const Rect _box = Rect.fromLTRB(-42, -44, 42, 52);
   static final RRect _boxR = RRect.fromRectAndRadius(_box, const Radius.circular(8));
@@ -264,16 +265,6 @@ class BossLayer extends ViewLayer {
     final sim = v.sim;
     if (sim.hugeUpNepa && sim.phase == Phase.wave) _drawBlast(canvas, v);
     if (!_visible) return;
-    if (!_dying) {
-      // Its sparks glow, so they can be seen (and dodged) in the dark.
-      for (final p in sim.sparks) {
-        if (!p.active) continue;
-        v.fill.color = _slamColor;
-        canvas.drawCircle(Offset(p.x, p.y), p.radius, v.fill);
-        v.fill.color = const Color(0xFFFFF6C8);
-        canvas.drawCircle(Offset(p.x, p.y), p.radius * 0.5, v.fill);
-      }
-    }
     _enter(canvas);
 
     // Glowing eyes that follow the player.
@@ -425,6 +416,8 @@ class BossLayer extends ViewLayer {
   void overlay(Canvas canvas, SimView v) {
     final sim = v.sim;
     final e = sim.bossRules.boss;
+    // The pause screen stands alone.
+    if (v.game.runPaused) return;
     if (e != null && e.state == BossRules.entering && sim.phase == Phase.dark) {
       // Say what is happening while it cannot hurt yet.
       _at.setValues(b.worldWidth / 2, 500);

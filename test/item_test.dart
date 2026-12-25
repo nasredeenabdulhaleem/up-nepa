@@ -25,14 +25,21 @@ void putPlayerOnGenerator(GameSim sim) {
   sim.py = b.genY;
 }
 
+/// Steps until the running generator has [left] seconds of fuel left.
+void runUntilGenerator(GameSim sim, double left) {
+  while (sim.itemRules.generatorOn && sim.itemRules.generatorTime > left) {
+    sim.step(dt, SimInput());
+  }
+}
+
 void main() {
   group('battery', () {
-    test('drains in the dark, and a full one lasts about a long night', () {
+    test('drains in the dark, and a full one lasts about one night', () {
       final sim = newSim(1);
       expect(sim.battery, 1);
       run(sim, 10);
       expect(sim.battery, closeTo(1 - 10 / b.batteryLife, 0.01));
-      expect(b.batteryLife, inInclusiveRange(55, 75));
+      expect(b.batteryLife, inInclusiveRange(38, 50));
     });
 
     test('does not drain while it is bright, and UP NEPA! tops it up a little', () {
@@ -322,6 +329,25 @@ void main() {
       expect(noisy.activeEnemies, greaterThan(quiet.activeEnemies + 2));
       run(noisy, 6);
       expect(noisy.activeEnemies, lessThanOrEqualTo(noisy.enemyCap));
+    });
+
+    test('the noise brings small Shades, and stops before the fuel runs out', () {
+      final sim = newSim(23);
+      sim.enemyRules.spawnRate = 0;
+      sim.stats.boltDamage = 0;
+      sim.itemRules.startGenerator(sim);
+      runUntilGenerator(sim, b.generatorQuietTime);
+      final called = sim.enemies.where((e) => e.active).toList();
+      expect(called.length, greaterThan(3));
+      expect(called.every((e) => e.kind == EnemyKind.smallShade), isTrue);
+      // From here it only sputters: nobody new comes.
+      final spawned = <Enemy>{...sim.enemies.where((e) => e.active)};
+      while (sim.itemRules.generatorOn) {
+        sim.step(dt, SimInput());
+        for (final e in sim.enemies) {
+          if (e.active) expect(spawned.contains(e), isTrue, reason: 'no new enemy in the last seconds');
+        }
+      }
     });
 
     test('UP NEPA! switches it off', () {

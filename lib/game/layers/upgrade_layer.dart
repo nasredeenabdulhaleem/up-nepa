@@ -90,10 +90,47 @@ class UpgradeLayer extends ViewLayer {
   /// View time when the last pick was first seen, for the pop.
   double _pickSeenAt = -1;
 
-  bool _cardsShowing(SimView v) {
-    final s = v.sim;
-    return s.phase == Phase.bright && !s.picked && s.offer.isNotEmpty && s.phaseTime >= b.upgradeCardDelay;
-  }
+  /// The cards are not drawn (and cannot be tapped) while the game is paused.
+  bool _cardsShowing(SimView v) => v.sim.choosing && !v.game.runPaused;
+
+  static final RRect _headingBand = RRect.fromRectAndRadius(
+    const Rect.fromLTWH(_cardLeft, _headingY - 19, _cardWidth, 38),
+    const Radius.circular(10),
+  );
+  static final List<RRect> _cardShapes = [
+    for (var i = 0; i < b.upgradeOfferSize; i++)
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(_cardLeft, _cardsTop + i * (_cardHeight + _cardGap), _cardWidth, _cardHeight),
+        const Radius.circular(18),
+      ),
+  ];
+  static final List<RRect> _keyShapes = [
+    for (var i = 0; i < b.upgradeOfferSize; i++)
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(_cardLeft + _cardWidth - 44, _cardsTop + i * (_cardHeight + _cardGap) + 12, 30, 30),
+        const Radius.circular(6),
+      ),
+  ];
+  static const List<String> _keyLabels = ['1', '2', '3'];
+  static const Color _rowBack = Color(0xB80B1030);
+  static const Color _lampHalo = Color(0x38FFD45A);
+  static const Color _emptyCell = Color(0xB3AEB4D6);
+
+  /// Smoke colours from faint to strong, made once.
+  static final List<Color> _smokeShades = [for (var i = 0; i < 16; i++) _smoke.withValues(alpha: 0.08 + 0.4 * i / 15)];
+  static Color _smokeAt(double alpha) => _smokeShades[(((alpha - 0.08) / 0.4) * 15).round().clamp(0, 15)];
+
+  // Fixed places for text, made once.
+  final Vector2 _at = Vector2.zero();
+  final Vector2 _zero = Vector2.zero();
+  final Vector2 _shadowAt = Vector2(2, 3);
+  final Vector2 _headingAt = Vector2(b.worldWidth / 2, _headingY);
+  double _rowWidth = -1;
+  RRect _rowBackShape = RRect.zero;
+
+  /// The words of the pop, rebuilt only when the pick changes.
+  Upgrade? _popFor;
+  String _popLabel = '';
 
   Rect _cardRect(int i) =>
       Rect.fromLTWH(_cardLeft, _cardsTop + i * (_cardHeight + _cardGap), _cardWidth, _cardHeight);
@@ -107,7 +144,7 @@ class UpgradeLayer extends ViewLayer {
     if (!_inPlay(v)) return;
     final u = v.sim.upgradeRules;
     for (var i = 0; i < u.lampCount; i++) {
-      v.cutLight(canvas, u.lampX[i], u.lampY[i], b.lampLightRadius * 1.25);
+      v.cutLight(canvas, u.lampX[i], u.lampY[i], b.lampGlowRadius);
     }
   }
 
@@ -123,14 +160,14 @@ class UpgradeLayer extends ViewLayer {
       // Flashes each time the smoke bites.
       final bite = (1 - u.coilPulse / 0.25).clamp(0.0, 1.0);
       v.stroke
-        ..color = _smoke.withValues(alpha: 0.14 + 0.3 * bite)
+        ..color = _smokeAt(0.14 + 0.3 * bite)
         ..strokeWidth = 3 + 3 * bite;
       canvas.drawCircle(Offset(s.px, s.py), radius, v.stroke);
       const puffs = 14;
       for (var i = 0; i < puffs; i++) {
         final a = v.time * 0.7 + i * 2 * math.pi / puffs;
         final r = radius - 7 + math.sin(v.time * 1.9 + i * 1.7) * 7;
-        v.fill.color = _smoke.withValues(alpha: 0.2 + 0.12 * math.sin(v.time * 2.3 + i));
+        v.fill.color = _smokeAt(0.2 + 0.12 * math.sin(v.time * 2.3 + i));
         canvas.drawCircle(
           Offset(s.px + math.cos(a) * r, s.py + math.sin(a) * r),
           7 + 3 * math.sin(v.time * 1.3 + i * 2.1),
@@ -141,7 +178,7 @@ class UpgradeLayer extends ViewLayer {
 
     for (var i = 0; i < u.lampCount; i++) {
       final p = Offset(u.lampX[i], u.lampY[i]);
-      v.fill.color = warmYellow.withValues(alpha: 0.22);
+      v.fill.color = _lampHalo;
       canvas.drawCircle(p, b.lampTouchRadius + 2 * math.sin(v.time * 9 + i), v.fill);
       _icon(canvas, v, Upgrade.rechargeableLamp, p.dx, p.dy, 26);
     }
@@ -174,9 +211,12 @@ class UpgradeLayer extends ViewLayer {
     canvas.save();
     canvas.translate(x, y);
     canvas.scale(pop);
-    final text = '${UpgradeRules.title(last)}!';
-    _popShadow.render(canvas, text, Vector2(2, 3), anchor: Anchor.center);
-    _popText.render(canvas, text, Vector2.zero(), anchor: Anchor.center);
+    if (_popFor != last) {
+      _popFor = last;
+      _popLabel = '${UpgradeRules.title(last)}!';
+    }
+    _popShadow.render(canvas, _popLabel, _shadowAt, anchor: Anchor.center);
+    _popText.render(canvas, _popLabel, _zero, anchor: Anchor.center);
     _pips(canvas, v, -16, 28, s.upgradeRules.level(last), -1, 5, 16);
     canvas.restore();
   }
@@ -194,11 +234,15 @@ class UpgradeLayer extends ViewLayer {
       width += up == Upgrade.inverter ? _inverterWidth(u) : _rowStep;
     }
     if (width == 0) return;
-    v.fill.color = nightBlue.withValues(alpha: 0.72);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(_rowLeft - 4, _rowMid - 11, width + 4, 22), const Radius.circular(6)),
-      v.fill,
-    );
+    v.fill.color = _rowBack;
+    if (width != _rowWidth) {
+      _rowWidth = width;
+      _rowBackShape = RRect.fromRectAndRadius(
+        Rect.fromLTWH(_rowLeft - 4, _rowMid - 11, width + 4, 22),
+        const Radius.circular(6),
+      );
+    }
+    canvas.drawRRect(_rowBackShape, v.fill);
     var x = _rowLeft;
     for (final up in Upgrade.values) {
       final level = u.level(up);
@@ -214,7 +258,7 @@ class UpgradeLayer extends ViewLayer {
             canvas.drawRect(cell, v.fill);
           } else {
             v.stroke
-              ..color = _grey.withValues(alpha: 0.7)
+              ..color = _emptyCell
               ..strokeWidth = 1.5;
             canvas.drawRect(cell.deflate(0.75), v.stroke);
           }
@@ -244,15 +288,9 @@ class UpgradeLayer extends ViewLayer {
     canvas.save();
     canvas.translate(0, drop);
     // A dark band behind the heading so it reads over the bright floor.
-    v.fill.color = nightBlue.withValues(alpha: 0.8);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(_cardLeft, _headingY - 19, _cardWidth, 38),
-        const Radius.circular(10),
-      ),
-      v.fill,
-    );
-    _heading.render(canvas, 'LIGHT DON COME! PICK ONE', Vector2(b.worldWidth / 2, _headingY), anchor: Anchor.center);
+    v.fill.color = const Color(0xCC0B1030);
+    canvas.drawRRect(_headingBand, v.fill);
+    _heading.render(canvas, 'LIGHT DON COME! PICK ONE', _headingAt, anchor: Anchor.center);
 
     for (var i = 0; i < s.offer.length; i++) {
       _drawCard(canvas, v, i, s.offer[i]);
@@ -262,7 +300,7 @@ class UpgradeLayer extends ViewLayer {
 
   void _drawCard(Canvas canvas, SimView v, int i, Upgrade up) {
     final r = _cardRect(i);
-    final rr = RRect.fromRectAndRadius(r, const Radius.circular(18));
+    final rr = _cardShapes[i];
     v.fill.color = _cardFill;
     canvas.drawRRect(rr, v.fill);
     v.stroke
@@ -277,16 +315,18 @@ class UpgradeLayer extends ViewLayer {
 
     final newLevel = v.sim.upgradeRules.level(up) + 1;
     final textX = r.left + 134;
-    _cardTitle.render(canvas, UpgradeRules.title(up), Vector2(textX, r.top + 34), anchor: Anchor.centerLeft);
-    _cardBlurb.render(canvas, UpgradeRules.blurb(up, newLevel), Vector2(textX, r.top + 70), anchor: Anchor.centerLeft);
+    _at.setValues(textX, r.top + 34);
+    _cardTitle.render(canvas, UpgradeRules.title(up), _at, anchor: Anchor.centerLeft);
+    _at.setValues(textX, r.top + 70);
+    _cardBlurb.render(canvas, UpgradeRules.blurb(up, newLevel), _at, anchor: Anchor.centerLeft);
     // Pips show the level this card takes the upgrade to; the new one beats.
     _pips(canvas, v, textX + 8, r.top + 106, newLevel, newLevel - 1, 7, 24);
 
     if (_showKeys) {
-      final key = Rect.fromLTWH(r.right - 44, r.top + 12, 30, 30);
       v.fill.color = paleBlue;
-      canvas.drawRRect(RRect.fromRectAndRadius(key, const Radius.circular(6)), v.fill);
-      _keyText.render(canvas, '${i + 1}', Vector2(key.center.dx, key.center.dy), anchor: Anchor.center);
+      canvas.drawRRect(_keyShapes[i], v.fill);
+      _at.setValues(r.right - 29, r.top + 27);
+      _keyText.render(canvas, _keyLabels[i], _at, anchor: Anchor.center);
     }
   }
 
@@ -308,7 +348,7 @@ class UpgradeLayer extends ViewLayer {
   @override
   bool tap(SimView v, double x, double y) {
     // A paused game wants the tap to carry on.
-    if (v.game.runPaused || !_cardsShowing(v)) return false;
+    if (!_cardsShowing(v)) return false;
     for (var i = 0; i < v.sim.offer.length; i++) {
       if (_cardRect(i).contains(Offset(x, y))) {
         v.game.pendingPick = i;
@@ -330,7 +370,7 @@ class UpgradeLayer extends ViewLayer {
     canvas.scale(size / 2);
     switch (up) {
       case Upgrade.bigTorch:
-        fill.color = warmYellow.withValues(alpha: 0.85);
+        fill.color = const Color(0xD9FFD45A);
         canvas.drawPath(_torchCone, fill);
         fill.color = _grey;
         canvas.drawRect(const Rect.fromLTRB(-1, -0.2, 0.05, 0.2), fill);

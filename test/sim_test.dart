@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:up_nepa/game/balance.dart' as b;
 import 'package:up_nepa/rules/bot.dart';
@@ -155,22 +157,105 @@ void main() {
     expect(a.seconds, c.seconds);
   });
 
-  test('test player: runs are neither impossible nor endless', () {
+  test('the small lights count as light', () {
+    final sim = GameSim(seed: 8)..startRun();
+    final l = b.smallLights.last;
+    sim.px = 100;
+    sim.py = 300;
+    expect(sim.inSmallLight(l[0], l[1]), isTrue);
+    expect(sim.isLit(l[0], l[1]), isTrue);
+  });
+
+  test('the test player is steady: the same seed, the same choices', () {
+    final a = playBotRun(7), c = playBotRun(7);
+    expect(a.night, c.night);
+    expect(a.heartsLost, c.heartsLost);
+    expect(a.bossKillSeconds, c.bossKillSeconds);
+  });
+
+  test('the test player waits to read the cards, and does not always take the first', () {
+    final sim = GameSim(seed: 9)
+      ..startRun()
+      ..invincible = true;
+    final bot = Bot();
+    final input = SimInput();
+    final taken = <int>{};
+    for (var night = 0; night < 6; night++) {
+      sim.fillMeter();
+      while (sim.phase != Phase.bright) {
+        bot.think(sim, input);
+        sim.step(dt, input);
+      }
+      while (!sim.picked) {
+        bot.think(sim, input);
+        if (input.pick != null) {
+          expect(sim.phaseTime, greaterThanOrEqualTo(b.upgradeCardDelay + botReadTime));
+          taken.add(input.pick!);
+        }
+        sim.step(dt, input);
+      }
+      while (sim.phase != Phase.dark) {
+        bot.think(sim, input);
+        sim.step(dt, input);
+      }
+    }
+    expect(taken.length, greaterThan(1), reason: 'it chooses by what is on offer, not by position');
+  });
+
+  test('test player: the game is neither impossible nor endless, and the boss can be beaten', () {
     const games = 200;
     var nights = 0, seconds = 0.0, unfinished = 0, best = 0;
+    var diedOnNight1 = 0, met = 0, beat = 0, killSeconds = 0.0, fightSeconds = 0.0, lostToBoss = 0;
+    const shown = 8;
+    final lost = List.filled(shown, 0), reached = List.filled(shown, 0);
+    final battery = List.filled(shown, 0.0), ended = List.filled(shown, 0);
     for (var seed = 0; seed < games; seed++) {
       final r = playBotRun(seed);
       nights += r.night;
       seconds += r.seconds;
       if (r.night > best) best = r.night;
       if (!r.finished) unfinished++;
+      if (r.night == 1) diedOnNight1++;
+      if (r.metBoss) {
+        met++;
+        lostToBoss += r.heartsLostToBoss;
+      }
+      if (r.beatBoss) {
+        beat++;
+        killSeconds += r.bossKillSeconds;
+        fightSeconds += r.bossFightSeconds;
+      }
+      for (var n = 0; n < shown; n++) {
+        if (n < r.heartsLost.length) {
+          lost[n] += r.heartsLost[n];
+          reached[n]++;
+        }
+        if (n < r.batteryAtNightEnd.length) {
+          battery[n] += r.batteryAtNightEnd[n];
+          ended[n]++;
+        }
+      }
     }
     final avgNight = nights / games;
+    final beatShare = beat / games;
+    final avgKill = killSeconds / math.max(1, beat);
+    String row(double Function(int n) value) => [for (var n = 0; n < shown; n++) value(n).toStringAsFixed(2)].join('  ');
     // ignore: avoid_print
-    print('Test player over $games runs: average night reached '
-        '${avgNight.toStringAsFixed(2)}, best $best, average run '
-        '${(seconds / games).toStringAsFixed(0)}s, $unfinished hit the 15 minute limit');
+    print('Test player over $games runs: average night reached ${avgNight.toStringAsFixed(2)}, best $best, '
+        'average run ${(seconds / games).toStringAsFixed(0)}s, $unfinished hit the 15 minute limit\n'
+        '  met the night-5 boss: $met, beat it: $beat (${(beatShare * 100).toStringAsFixed(0)}% of runs), '
+        'boss falls at ${avgKill.toStringAsFixed(0)}s on average after a '
+        '${(fightSeconds / math.max(1, beat)).toStringAsFixed(0)}s fight, '
+        'hearts lost to it ${(lostToBoss / math.max(1, met)).toStringAsFixed(2)}\n'
+        '  hearts lost on nights 1 to $shown:   ${row((n) => lost[n] / math.max(1, reached[n]))}\n'
+        '  battery at the end of each:   ${row((n) => battery[n] / math.max(1, ended[n]))}');
     expect(unfinished, 0, reason: 'a run must always end');
-    expect(avgNight, greaterThan(1.5), reason: 'night 1 must be beatable');
+    expect(diedOnNight1, lessThanOrEqualTo(games ~/ 100), reason: 'night 1 is essentially never fatal');
+    expect(avgNight, inInclusiveRange(4.5, 8), reason: 'most runs reach the boss night; overtime ends them soon after');
+    expect(best, lessThan(16), reason: 'overtime gets hard quickly');
+    // The game is tuned for about half of these runs to beat the boss. The
+    // band here is wide so that small tuning changes do not break the test.
+    expect(beatShare, inInclusiveRange(0.2, 0.9), reason: 'the boss must be beatable, and must not be a formality');
+    expect(avgKill, inInclusiveRange(180, 300), reason: 'a full run takes 3 to 5 minutes');
   });
 }

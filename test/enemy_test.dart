@@ -208,6 +208,128 @@ void main() {
     });
   });
 
+  group('Wire Snake and the generator', () {
+    /// A snake to the right of the generator, with the player inside the
+    /// circle, so its line points straight into the light.
+    (GameSim, Enemy) aimedAtCircle(int seed) {
+      final sim = quietSim(seed, night: 4, invincible: false);
+      sim.px = b.genX + 40;
+      sim.py = b.genY - 40;
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: sim.px + 200, y: sim.py - 60)!);
+      return (sim, e);
+    }
+
+    // An enemy at the edge may walk one step in before it is pushed back out.
+    const oneStep = 2.0;
+
+    double fromGenerator(double x, double y) =>
+        math.sqrt((x - b.genX) * (x - b.genX) + (y - b.genY) * (y - b.genY));
+
+    test('its dash and its warning line stop at the edge of the running generator', () {
+      final (sim, e) = aimedAtCircle(31);
+      sim.itemRules.startGenerator(sim);
+      final input = SimInput()..aimAngle = up;
+      var t = 0.0;
+      while (e.state != EnemyRules.snakeWarn && t < 10) {
+        sim.itemRules.generatorTime = b.generatorTime;
+        sim.step(dt, input);
+        t += dt;
+      }
+      expect(e.state, EnemyRules.snakeWarn);
+      final line = sim.telegraphs.firstWhere((t) => t.active && t.line);
+      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep),
+          reason: 'the line ends at the edge of the light');
+      expect(fromGenerator(line.x2, line.y2), lessThan(b.generatorRadius + b.snakeRadius + 2));
+      // Through the whole dash it never comes into the circle, and the
+      // player standing in the light is not touched.
+      var dashed = false;
+      for (var s = 0.0; s < 3; s += dt) {
+        sim.itemRules.generatorTime = b.generatorTime;
+        sim.step(dt, input);
+        if (e.state == EnemyRules.snakeDash) dashed = true;
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+      }
+      expect(dashed, isTrue);
+      expect(sim.hearts, b.playerHearts, reason: 'the circle is safe');
+    });
+
+    test('without the generator the same dash goes through and hits', () {
+      final (sim, e) = aimedAtCircle(31);
+      final input = SimInput()..aimAngle = up;
+      var t = 0.0;
+      while (sim.hearts == b.playerHearts && t < 10) {
+        sim.step(dt, input);
+        t += dt;
+      }
+      expect(sim.hearts, b.playerHearts - 1);
+      expect(e.active, isTrue);
+    });
+
+    test('a generator started while it sparks shortens the line', () {
+      final (sim, e) = aimedAtCircle(32);
+      final input = SimInput()..aimAngle = up;
+      var t = 0.0;
+      while (e.state != EnemyRules.snakeWarn && t < 10) {
+        sim.step(dt, input);
+        t += dt;
+      }
+      final line = sim.telegraphs.firstWhere((t) => t.active && t.line);
+      expect(fromGenerator(line.x2, line.y2), lessThan(b.generatorRadius), reason: 'it was going to dash right through');
+      sim.itemRules.startGenerator(sim);
+      sim.step(dt, input);
+      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+      for (var s = 0.0; s < 3; s += dt) {
+        sim.step(dt, input);
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+      }
+      expect(sim.hearts, b.playerHearts);
+    });
+
+    test('a generator started in the middle of a dash stops it at the edge', () {
+      final (sim, e) = aimedAtCircle(33);
+      final input = SimInput()..aimAngle = up;
+      var t = 0.0;
+      while (e.state != EnemyRules.snakeDash && t < 10) {
+        sim.step(dt, input);
+        t += dt;
+      }
+      expect(e.state, EnemyRules.snakeDash);
+      sim.itemRules.startGenerator(sim);
+      for (var s = 0.0; s < 2; s += dt) {
+        sim.step(dt, input);
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+      }
+      expect(sim.hearts, b.playerHearts);
+    });
+  });
+
+  group('Small lights', () {
+    test('the lights that are always on count as light', () {
+      final sim = quietSim(34);
+      final l = b.smallLights.first;
+      // Far from the player and the torch.
+      sim.px = 400;
+      sim.py = 800;
+      sim.step(dt, SimInput()..aimAngle = down);
+      expect(sim.isLit(l[0], l[1]), isTrue);
+      expect(sim.isLit(l[0] + l[2] - 2, l[1]), isTrue);
+      expect(sim.isLit(l[0] + l[2] + 30, l[1] + l[2] + 30), isFalse);
+    });
+
+    test('a Creeper freezes in a small light', () {
+      final sim = quietSim(35, night: 3);
+      final l = b.smallLights.first;
+      sim.px = 400;
+      sim.py = 800;
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: l[0] + 10, y: l[1] + 10)!);
+      final x = e.x, y = e.y;
+      run(sim, 1.5, SimInput()..aimAngle = down);
+      expect(e.state, EnemyRules.creeperFrozen);
+      expect(e.x, x);
+      expect(e.y, y);
+    });
+  });
+
   group('Mosquitoes', () {
     test('arrive as a group, and the whole swarm is worth a unit or two', () {
       final sim = quietSim(9, night: 2);

@@ -11,9 +11,9 @@ An arcade shooter for web and Android. The power has gone out in a Nigerian comp
 |---|---|---|
 | 1 | Pipeline: empty game on GitHub Pages, signed APK | done |
 | 2 | Light test: player, torch, darkness | done |
-| 3 | Fun test: Shades, units, meter, UP NEPA!, hearts, restart | done, **waiting for feedback** |
-| 4 | Full game: all enemies, upgrades, battery, generator, boss | next |
-| 5 | Look and sound | |
+| 3 | Fun test: Shades, units, meter, UP NEPA!, hearts, restart | done |
+| 4 | Full game: all enemies, upgrades, battery, generator, boss | done, **waiting for feedback** |
+| 5 | Look and sound | next |
 | 6 | Finish: balance, performance, sharing, link preview | |
 
 ## Controls
@@ -24,7 +24,44 @@ An arcade shooter for web and Android. The power has gone out in a Nigerian comp
 | Phone, two thumbs | First thumb down | A second thumb takes over the aim while it is held |
 | Computer | WASD or arrow keys | Mouse |
 
-Escape or P pauses on a computer. Leaving the tab or the app pauses too.
+Escape or P pauses on a computer. On a phone, tap the pause button next to the hearts. Leaving the tab or the app pauses too. Keys 1, 2 and 3 pick an upgrade card.
+
+## What is in the game
+
+Phase 4 added everything below.
+
+**Enemies.** Each one warns before it attacks.
+
+| Enemy | What it does |
+|---|---|
+| Shade | Walks at you. Later nights bring more, and faster |
+| Mosquitoes | A fast swarm of tiny ones. Weak alone, a problem together |
+| Creeper | Stands still while it is in light, rushes when it is in the dark |
+| Big Shade | Slow and tough. Splits into 2 or 3 small Shades when it dies |
+| Wire Snake | Stops, shows a red line, then dashes along it |
+
+**Upgrades.** After every UP NEPA! you pick one of three cards. Each upgrade has three levels.
+
+| Upgrade | Each level gives |
+|---|---|
+| Big Torch | Beam 55 longer and 7 degrees wider on each side |
+| Fresh Batteries | Bolts hit 0.5 harder, battery drains a quarter slower |
+| Rechargeable Lamp | One more lamp circling you. Lamps burn what they touch |
+| Mosquito Coil | A smoke ring that hurts everything inside. Wider and stronger each level |
+| Mama's Slippers | Slippers that hunt enemies: one, then a pair, then a pair more often |
+| Inverter | Blocks one more hit each night |
+| Running Shoes | 32 faster |
+| Suya | One heart back, straight away |
+
+**Battery.** The torch runs down in the dark and goes flat in about 44 seconds. A flat torch still works, but the beam is half as long and dim. Killed enemies sometimes drop a cell, more often the lower the battery is. A cell gives back 35%, and UP NEPA! gives back 15%.
+
+**Generator.** From night 2 a can of fuel appears. Carry it to the generator in the corner and it runs for 10 seconds: nothing can come into its circle, and anything already inside is burned and pushed out. The noise calls extra small Shades.
+
+**Boss.** Night 5 ends with The Transformer. It slams the ground, throws rings of sparks and calls Shades. UP NEPA! waits until it falls.
+
+**Overtime.** After the first boss the nights keep coming and keep getting harder. The top of the screen says OVERTIME.
+
+**Debug display.** Tap the version number on the start screen five times within three seconds. During a run, tap the night number at the top five times instead. On a computer, press the backquote key (`` ` ``). It shows frame rate and counts, and has buttons to jump to any night, call the boss, force UP NEPA!, turn off damage and add a heart. It steps aside while the upgrade cards are showing.
 
 ## How it is built
 
@@ -47,13 +84,18 @@ Every balance number lives in [lib/game/balance.dart](lib/game/balance.dart). Ch
 | Path | What |
 |---|---|
 | [lib/game/balance.dart](lib/game/balance.dart) | Every tunable number |
-| [lib/rules/sim.dart](lib/rules/sim.dart) | The rules, in plain Dart with no drawing. Enemies, bolts and units come from fixed-size pools |
+| [lib/rules/sim.dart](lib/rules/sim.dart) | The core rules, in plain Dart with no drawing: player, torch, bolts, units, meter, nights. Everything comes from fixed-size pools |
+| [lib/rules/enemy_rules.dart](lib/rules/enemy_rules.dart) | Spawning, and how each enemy moves and attacks |
+| [lib/rules/boss_rules.dart](lib/rules/boss_rules.dart) | The Transformer |
+| [lib/rules/upgrade_rules.dart](lib/rules/upgrade_rules.dart) | The upgrade cards and what each upgrade does |
+| [lib/rules/item_rules.dart](lib/rules/item_rules.dart) | Battery, cells, fuel and the generator |
 | [lib/rules/bot.dart](lib/rules/bot.dart) | The automatic test player |
-| [lib/game/up_nepa_game.dart](lib/game/up_nepa_game.dart) | Game loop and controls |
-| [lib/game/sim_view.dart](lib/game/sim_view.dart) | All drawing |
-| [test/sim_test.dart](test/sim_test.dart) | Tests for the rules, plus 200 bot runs |
+| [lib/game/up_nepa_game.dart](lib/game/up_nepa_game.dart) | Game loop, controls, pause, screen shake |
+| [lib/game/sim_view.dart](lib/game/sim_view.dart) | Drawing of the compound, player, darkness and HUD |
+| [lib/game/layers/](lib/game/layers) | Drawing for enemies, the boss, upgrades, items and the debug display, one file each |
+| [test/](test) | Tests for each rules file, the debug display and controls, plus 200 bot runs in [test/sim_test.dart](test/sim_test.dart) |
 
-The test player prints its result in every `flutter test` run. On the phase 3 build it reaches night 4 on average, in runs of about two and a half minutes, and no run is endless. It plays worse than a person (it lets itself be cornered), so treat it as a floor.
+The test player prints its result in every `flutter test` run. On the phase 4 build, over 200 runs, it reaches night 6 on average (best: night 9) in runs of just under four minutes, and no run is endless. It never dies on night 1. It meets the boss in 3 runs out of 4 and beats it in 63% of all runs, about 3 minutes 20 seconds in, after a 32 second fight. It dodges, collects cells, uses the generator and waits 3 seconds to read the cards, so it plays like a careful person, not an expert.
 
 ## Android signing
 
@@ -97,6 +139,20 @@ Recorded here so they can be questioned later.
 - **The torch fires light bolts** at the nearest enemy inside the beam. Aiming decides what gets hit; the player never presses a fire button.
 - **The rules run at a fixed 120 steps per second**, separate from the frame rate, so the game plays the same on a 60 Hz phone and a 144 Hz monitor.
 - **Two-thumb aim is by order, not by side of the screen**: the first finger down moves, a second finger aims. It works the same for left-handed players.
+- **The boss arrives when the night 5 meter fills**, and UP NEPA! is held back until it falls. It returns every 5 nights, stronger each time.
+- **When the boss lands, ordinary enemies run away** and give nothing. No new ones spawn during the fight except the Shades the boss calls. Without this the fight could not be won with a basic torch.
+- **Auto-aim prefers the boss**, unless another enemy is within 150 of the player.
+- **The boss drops a battery cell each time it loses a fifth of its health**, so a long fight does not end with a flat torch.
+- **The glow around the player does not freeze Creepers.** The beam, lamps, the generator and the small compound lights do. Otherwise a Creeper could never reach you.
+- **A lamp lights no further than it burns**, so a Creeper frozen by a lamp is always being hurt by it.
+- **A Big Shade splits** into 2 or 3 small Shades when it dies.
+- **A Wire Snake's dash is fixed once the warning line shows.** It does not follow you, so stepping off the line always works.
+- **The generator circle is safe.** Snake dashes and their warning lines stop at its edge, and boss slams never land on it. It runs 10 seconds, warns for the last 3, and the next fuel can appears 30 seconds after it stops. Its noise calls small Shades, but not in the last 4 seconds, so you are not swamped when it cuts out.
+- **Carrying fuel is free.** It does not slow you or stop the torch.
+- **Battery: 44 seconds from full to flat** in the dark, and it does not drain in the light. Flat means half beam length, not no torch. Cell drop chance rises from 1% on a full battery to 11% on a flat one.
+- **Suya can be picked three times in a run**, like every other upgrade. If nothing is left to offer, the bright time just ends.
+- **Upgrade cards ignore taps and keys for the first 0.6 seconds**, so a thumb already on the screen does not pick by accident.
+- **The debug display opens from two tap areas** (the version number on the start screen, the night number during a run) **and the backquote key.** During a run those taps still move the player.
 - **After UP NEPA!, leftover units still give score** but do not count towards the next night's meter.
 - **`AUTOPLAY` and `WARP` build flags** let the test bot play and skip ahead. They exist so screenshots can be taken without a person, and are off in every published build.
 - **No Material or Cupertino widgets.** The app starts straight into the Flame game, with no stock Flutter styling and no icon fonts to download.

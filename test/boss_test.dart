@@ -5,6 +5,7 @@ import 'package:up_nepa/game/balance.dart' as b;
 import 'package:up_nepa/rules/boss_rules.dart';
 import 'package:up_nepa/rules/bot.dart';
 import 'package:up_nepa/rules/sim.dart';
+import 'package:up_nepa/rules/upgrade_rules.dart';
 
 const dt = 1 / 60;
 
@@ -51,58 +52,6 @@ SimInput lookAway() => SimInput()..aimAngle = math.pi / 2;
 void finishEntrance(GameSim sim) {
   sim.py = 800;
   run(sim, b.bossEnterTime + 0.1, lookAway());
-}
-
-/// A player who reads the warnings: steps out of circles, slips between
-/// sparks, keeps away from Shades and stays below the boss with the torch on it.
-void carefulThink(GameSim sim, SimInput input) {
-  var mx = 0.0, my = 0.0;
-  void push(double fromX, double fromY, double reach, double weight) {
-    final dx = sim.px - fromX, dy = sim.py - fromY;
-    final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
-    if (d > reach) return;
-    final w = (reach - d) / reach * weight;
-    mx += dx / d * w;
-    my += dy / d * w;
-  }
-
-  for (final t in sim.telegraphs) {
-    if (t.active && !t.line) push(t.x, t.y, t.size + 45, 12);
-  }
-  for (final p in sim.sparks) {
-    if (!p.active) continue;
-    // Step sideways out of the path of a spark that is coming this way.
-    final dx = sim.px - p.x, dy = sim.py - p.y;
-    final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
-    if (d > 130) continue;
-    final sp = math.max(1.0, math.sqrt(p.vx * p.vx + p.vy * p.vy));
-    final along = (dx * p.vx + dy * p.vy) / sp;
-    if (along < 0) continue;
-    final side = (dx * p.vy - dy * p.vx) / sp;
-    if (side.abs() > 45) continue;
-    final w = (130 - d) / 130 * 8;
-    final sgn = side >= 0 ? 1.0 : -1.0;
-    mx += p.vy / sp * sgn * w;
-    my += -p.vx / sp * sgn * w;
-  }
-  final boss = sim.bossRules.boss;
-  for (final e in sim.enemies) {
-    if (!e.active) continue;
-    push(e.x, e.y, e.kind == EnemyKind.boss ? e.radius + 120 : 150, 4);
-  }
-  if (boss != null) {
-    final tx = boss.x, ty = boss.y + 230;
-    mx += (tx - sim.px) / 200;
-    my += (ty - sim.py) / 200;
-  } else {
-    mx += (b.worldWidth / 2 - sim.px) / b.worldWidth;
-    my += (b.worldHeight * 0.6 - sim.py) / b.worldHeight;
-  }
-  input
-    ..moveX = mx
-    ..moveY = my
-    ..aimAngle = null
-    ..pick = sim.offer.isNotEmpty && !sim.picked ? 0 : null;
 }
 
 void main() {
@@ -260,7 +209,7 @@ void main() {
       if (sim.events.contains(SimEvent.bossSummon)) called = true;
     });
     final first = sim.bossRules.summonedAlive;
-    expect(first, inInclusiveRange(2, 4));
+    expect(first, inInclusiveRange(b.bossSummonCount, b.bossSummonMax));
     expect(sim.activeEnemies, greaterThanOrEqualTo(1 + first));
 
     // Never kill them, and let the boss try again and again.
@@ -406,60 +355,292 @@ void main() {
     expect(summons, greaterThan(2));
   });
 
-  test('a player who reads the warnings beats the boss and its Shades at 3 hearts', () {
-    const games = 40;
-    var wins = 0, seconds = 0.0, heartsLeft = 0, longest = 0.0, shortest = 1e9;
-    for (var seed = 0; seed < games; seed++) {
-      final sim = GameSim(seed: 100 + seed)..startRun();
-      sim.debugSkipToNight(5);
-      sim.fillMeter();
-      final input = SimInput();
-      var t = 0.0;
-      final before = <Enemy>{};
-      // Only the boss and the Shades it summons: ordinary spawning during
-      // the fight belongs to the enemies and is balanced separately.
-      while (sim.phase == Phase.dark && t < 180) {
-        carefulThink(sim, input);
-        before
-          ..clear()
-          ..addAll(sim.enemies.where((e) => e.active));
-        sim.step(dt, input);
-        t += dt;
-        final summon = sim.events.contains(SimEvent.bossSummon);
-        for (final e in sim.enemies) {
-          if (!e.active || e.kind == EnemyKind.boss || before.contains(e)) continue;
-          if (!summon) e.active = false;
+  test('while it is here, ordinary enemies come far less often and never pile up', () {
+    final sim = bossFight(21);
+    expect(sim.enemyRules.spawnRate, b.bossFightSpawnRate);
+    expect(sim.enemyCap, b.bossFightEnemyCap + 1);
+    finishEntrance(sim);
+    var most = 0;
+    for (var t = 0.0; t < 40; t += dt) {
+      sim.step(dt, lookAway());
+      // Keep everything away from the torch, so nothing is ever killed.
+      for (final e in sim.enemies) {
+        if (e.active && e.kind != EnemyKind.boss) {
+          e.x = 500;
+          e.y = 120;
         }
       }
-      if (sim.phase == Phase.silence) {
+      most = math.max(most, sim.activeEnemies - 1);
+    }
+    expect(most, lessThanOrEqualTo(b.bossFightEnemyCap + b.bossSummonMaxAlive));
+
+    // The next night is back to normal.
+    sim.debugSkipToNight(6);
+    expect(sim.enemyRules.spawnRate, 1);
+    expect(sim.enemyCap, greaterThan(b.bossFightEnemyCap + 1));
+  });
+
+  test('when it lands, everything else runs for the fence and is gone', () {
+    final sim = GameSim(seed: 22)
+      ..startRun()
+      ..invincible = true;
+    sim.debugSkipToNight(5);
+    sim.py = 800;
+    final crowd = <Enemy>[
+      sim.spawnShade()!..x = 200..y = 500,
+      sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: 340, y: 520)!,
+      sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: 270, y: 600)!,
+      sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: 150, y: 640)!,
+    ];
+    sim.fillMeter();
+    sim.step(dt, lookAway());
+    final boss = sim.bossRules.boss!;
+    runUntil(sim, () => boss.state != BossRules.entering, input: lookAway());
+    final score = sim.score;
+    final fled = sim.enemies.where((e) => e.active && e.flee > 0).toList();
+    expect(fled.length, greaterThanOrEqualTo(crowd.length - 1), reason: 'the torch may have had one already');
+    for (final e in fled) {
+      expect(e.touchHurts, isFalse, reason: 'a fleeing enemy cannot hurt');
+    }
+    // They cannot be shot for points on the way out.
+    final runner = fled.first;
+    final hp = runner.hp;
+    sim.damage(runner, 999);
+    expect(runner.active, isTrue);
+    expect(runner.hp, hp);
+    final startD = (runner.x - boss.x).abs() + (runner.y - boss.y).abs();
+    run(sim, b.bossScareTime / 2, lookAway());
+    expect((runner.x - boss.x).abs() + (runner.y - boss.y).abs(), greaterThan(startD), reason: 'away from the boss');
+    run(sim, b.bossScareTime, lookAway());
+    for (final e in fled) {
+      expect(e.active && e.flee > 0, isFalse, reason: 'gone');
+    }
+    expect(sim.score, score, reason: 'no score for the ones that ran');
+    expect(sim.units.any((u) => u.active), isFalse, reason: 'and no units');
+    expect(sim.telegraphs.any((t) => t.active && t.line), isFalse, reason: 'a fleeing snake leaves no warning line');
+  });
+
+  test('the self-aiming torch stays on the boss unless something else is close', () {
+    final sim = bossFight(23);
+    finishEntrance(sim);
+    final boss = sim.bossRules.boss!;
+    clearOthers(sim);
+    sim.px = boss.x;
+    sim.py = boss.y + 220;
+    final far = sim.spawnShade()!
+      ..x = sim.px
+      ..y = sim.py + b.autoAimBossIgnoreRadius + 40;
+    expect(sim.nearestEnemy(), same(far), reason: 'the Shade is nearer than the boss');
+    expect(sim.autoTarget(), same(boss));
+    far.y = sim.py + b.autoAimBossIgnoreRadius - 20;
+    expect(sim.autoTarget(), same(far), reason: 'close enough to matter');
+
+    // Out of the beam's reach, the boss is not worth turning to.
+    far.y = sim.py + b.autoAimBossIgnoreRadius + 40;
+    sim.py = boss.y + sim.beamLength + boss.radius + 60;
+    far.y = sim.py + b.autoAimBossIgnoreRadius + 40;
+    expect(sim.autoTarget(), same(far));
+
+    // Before the fight starts (the entrance) it is just another target.
+    final early = bossFight(24);
+    final entering = early.bossRules.boss!;
+    expect(early.bossRules.canBeHurt, isFalse);
+    final shade = early.spawnShade()!
+      ..x = early.px
+      ..y = early.py + 300;
+    early.py = entering.y + 150;
+    shade.y = early.py + 300;
+    expect(early.autoTarget(), isNot(same(shade)), reason: 'the nearest is still what it turns to');
+    expect(early.autoTarget(), same(early.nearestEnemy()));
+  });
+
+  test('aiming by hand is not changed by the boss', () {
+    final sim = bossFight(25);
+    finishEntrance(sim);
+    final boss = sim.bossRules.boss!;
+    clearOthers(sim);
+    sim.px = boss.x;
+    sim.py = boss.y + 220;
+    final hp = boss.hp;
+    final below = sim.spawnShade()!
+      ..x = sim.px
+      ..y = sim.py + 200
+      ..speed = 0;
+    // Aim down by hand, away from the boss: the bolts go to the Shade.
+    for (var t = 0.0; t < 1.5 && below.active; t += dt) {
+      sim.step(dt, SimInput()..aimAngle = math.pi / 2);
+      for (final e in sim.enemies) {
+        if (e.active && !identical(e, below) && e.kind != EnemyKind.boss) e.active = false;
+      }
+    }
+    expect(below.active, isFalse, reason: 'the hand-aimed torch shot what it pointed at');
+    expect(boss.hp, hp);
+  });
+
+  test('a slam never lands on the running generator', () {
+    for (var seed = 30; seed < 40; seed++) {
+      final sim = bossFight(seed);
+      finishEntrance(sim);
+      final boss = sim.bossRules.boss!;
+      // Stand in the generator's light, a little off its middle.
+      sim.itemRules.startGenerator(sim);
+      sim.px = b.genX + 20;
+      sim.py = b.genY - 30;
+      var slams = 0;
+      final hold = SimInput()..aimAngle = math.pi / 2;
+      for (var t = 0.0; t < 25; t += dt) {
+        // Keep the generator running for the whole test.
+        sim.itemRules.generatorTime = b.generatorTime;
+        sim.step(dt, hold);
+        clearOthers(sim);
+        for (final c in sim.telegraphs) {
+          if (!c.active || c.line) continue;
+          final d = math.sqrt((c.x - b.genX) * (c.x - b.genX) + (c.y - b.genY) * (c.y - b.genY));
+          expect(d, greaterThanOrEqualTo(b.generatorRadius + c.size - 0.5), reason: 'no warning circle touches the safe circle');
+        }
+        if (sim.events.contains(SimEvent.bossSlam)) slams++;
+      }
+      expect(slams, greaterThan(1));
+      expect(sim.hearts, b.playerHearts, reason: 'nothing the boss does reaches into the light');
+      expect(boss.active, isTrue);
+    }
+  });
+
+  test('a generator started during the wind-up takes the slam off it', () {
+    final sim = bossFight(41, invincible: false);
+    finishEntrance(sim);
+    final boss = sim.bossRules.boss!;
+    sim.px = b.genX + 10;
+    sim.py = b.genY - 10;
+    runUntil(sim, () => boss.state == BossRules.slamWind, input: lookAway(), each: () => clearOthers(sim));
+    expect(sim.telegraphs.any((t) => t.active && !t.line && t.x == sim.px && t.y == sim.py), isTrue);
+    sim.itemRules.startGenerator(sim);
+    sim.step(dt, lookAway());
+    for (final c in sim.telegraphs) {
+      if (!c.active || c.line) continue;
+      final d = math.sqrt((c.x - b.genX) * (c.x - b.genX) + (c.y - b.genY) * (c.y - b.genY));
+      expect(d, greaterThanOrEqualTo(b.generatorRadius + c.size - 0.5));
+    }
+    var slammed = false;
+    runUntil(sim, () => slammed, input: lookAway(), each: () {
+      clearOthers(sim);
+      if (sim.events.contains(SimEvent.bossSlam)) slammed = true;
+    });
+    expect(sim.hearts, b.playerHearts);
+  });
+
+  test('it sheds a battery cell each time it loses a share of its hit points', () {
+    final sim = bossFight(42);
+    finishEntrance(sim);
+    final boss = sim.bossRules.boss!;
+    clearOthers(sim);
+    expect(sim.itemRules.batteryPickupsOnGround, 0);
+    sim.damage(boss, boss.maxHp * (b.bossCellShare + 0.02));
+    sim.step(dt, lookAway());
+    expect(sim.itemRules.batteryPickupsOnGround, 1);
+    final cell = sim.itemRules.pickups.firstWhere((p) => p.active);
+    expect(cell.y, greaterThan(boss.y + boss.radius), reason: 'it lands in front of the boss, not under it');
+    // No more until the next share is gone.
+    run(sim, 0.5, lookAway());
+    expect(sim.itemRules.batteryPickupsOnGround, 1);
+  });
+
+  test('debug: UP NEPA! with the boss here defeats it, even during the entrance', () {
+    final sim = bossFight(43);
+    expect(sim.bossRules.boss!.state, BossRules.entering);
+    sim.debugUpNepa();
+    expect(sim.bossRules.boss, isNull);
+    expect(sim.phase, Phase.silence);
+    expect(sim.hugeUpNepa, isTrue);
+    expect(sim.events, contains(SimEvent.bossDefeated));
+
+    // On a boss night before the boss, it fills the meter, which brings it.
+    final early = GameSim(seed: 44)
+      ..startRun()
+      ..invincible = true;
+    early.debugSkipToNight(5);
+    early.debugUpNepa();
+    early.step(dt, SimInput());
+    expect(early.bossRules.boss, isNotNull);
+    expect(early.phase, Phase.dark);
+  });
+
+  /// One boss fight played by the test player, starting as the boss arrives.
+  /// Returns the seconds it took, or -1 if the player died.
+  double botFight(int seed, {required int hearts, List<Upgrade> upgrades = const []}) {
+    final sim = GameSim(seed: seed)..startRun();
+    for (final u in upgrades) {
+      sim.upgradeRules.apply(sim, u);
+    }
+    sim.debugSkipToNight(5);
+    sim.hearts = hearts;
+    // About what a player who picks up cells has left by now.
+    sim.battery = 0.6;
+    sim.fillMeter();
+    final bot = Bot();
+    final input = SimInput();
+    var t = 0.0;
+    while (sim.phase == Phase.dark && t < 400) {
+      bot.think(sim, input);
+      sim.step(dt, input);
+      t += dt;
+    }
+    expect(sim.phase, isNot(Phase.dark), reason: 'a boss fight must always end');
+    return sim.phase == Phase.silence ? t : -1;
+  }
+
+  test('test player: arriving with two hearts and a few upgrades, it usually wins in under a minute', () {
+    const games = 60;
+    // Four picks, as a run has by night 5: one for damage, three others.
+    const upgrades = [Upgrade.freshBatteries, Upgrade.runningShoes, Upgrade.mosquitoCoil, Upgrade.inverter];
+    var wins = 0, seconds = 0.0;
+    for (var seed = 0; seed < games; seed++) {
+      final t = botFight(700 + seed, hearts: 2, upgrades: upgrades);
+      if (t >= 0) {
         wins++;
         seconds += t;
-        heartsLeft += sim.hearts;
-        longest = math.max(longest, t);
-        shortest = math.min(shortest, t);
+      }
+    }
+    final average = seconds / math.max(1, wins);
+    // ignore: avoid_print
+    print('Test player, 2 hearts, four upgrades, $games boss fights: won $wins, average ${average.toStringAsFixed(1)}s');
+    expect(wins, greaterThan(games * 0.6), reason: 'with two hearts the fight is usually won');
+    expect(average, inInclusiveRange(20, 60));
+  });
+
+  test('test player: the boss can be beaten with no upgrades at all', () {
+    const games = 40;
+    var wins = 0, seconds = 0.0;
+    for (var seed = 0; seed < games; seed++) {
+      final t = botFight(800 + seed, hearts: b.playerHearts);
+      if (t >= 0) {
+        wins++;
+        seconds += t;
       }
     }
     // ignore: avoid_print
-    print('Careful player, no upgrades, $games boss fights: won $wins, average '
-        '${(seconds / math.max(1, wins)).toStringAsFixed(1)}s (shortest ${shortest.toStringAsFixed(1)}s, '
-        'longest ${longest.toStringAsFixed(1)}s), average hearts left '
-        '${(heartsLeft / math.max(1, wins)).toStringAsFixed(2)}');
-    expect(wins, greaterThan(games * 0.8), reason: 'the fight must be clearly winnable');
-    expect(seconds / wins, inInclusiveRange(30, 55), reason: 'without upgrades; a few upgrades make it shorter');
+    print('Test player, 3 hearts, no upgrades, $games boss fights: won $wins, average '
+        '${(seconds / math.max(1, wins)).toStringAsFixed(1)}s');
+    expect(wins, greaterThan(games * 0.3), reason: 'hard and slow, but never impossible');
   });
 
-  test('test player: runs that reach the boss still end', () {
+  test('test player: runs from night 5 meet the boss, some beat it, and every one ends', () {
     var unfinished = 0, won = 0, met = 0;
-    for (var seed = 0; seed < 80; seed++) {
+    const games = 60;
+    for (var seed = 0; seed < games; seed++) {
       final sim = GameSim(seed: seed)..startRun();
+      // Two picks, so it is not the hardest case; nothing is removed by hand.
+      sim.upgradeRules.apply(sim, Upgrade.freshBatteries);
+      sim.upgradeRules.apply(sim, Upgrade.mamasSlippers);
       sim.debugSkipToNight(5);
       // Half the runs play night 5 from its start; half go straight to the boss.
       if (seed.isOdd) sim.fillMeter();
+      final bot = Bot();
       final input = SimInput();
       var t = 0.0;
       var sawBoss = false;
       while (sim.phase != Phase.gameOver && sim.night == 5 && t < 900) {
-        botThink(sim, input);
+        bot.think(sim, input);
         sim.step(dt, input);
         t += dt;
         if (sim.bossRules.fightOn) sawBoss = true;
@@ -473,8 +654,9 @@ void main() {
       }
     }
     // ignore: avoid_print
-    print('Test player from night 5, 80 runs: $met met the boss, $won beat it, $unfinished hit the 15 minute limit');
-    expect(met, greaterThanOrEqualTo(40));
+    print('Test player from night 5, $games runs: $met met the boss, $won beat it, $unfinished hit the 15 minute limit');
+    expect(met, greaterThanOrEqualTo(games ~/ 2));
+    expect(won, greaterThan(games ~/ 5), reason: 'the boss must be beatable');
     expect(unfinished, 0, reason: 'a boss fight must always end');
   });
 }
