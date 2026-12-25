@@ -288,7 +288,88 @@ const List<int> aliveMax = [99, 3, 4, 3, 3];
 // BOSS: The Transformer.
 // ════════════════════════════════════════════════════════════════════════════
 
-// (boss numbers go here)
+/// The boss ends this night, and comes back every so many nights after.
+const int bossFirstNight = 5;
+const int bossEvery = 5;
+
+const double bossRadius = 46;
+const double bossHp = 110;
+
+/// Each return (night 10, 15, …) adds this share of the first hit points.
+const double bossHpPerReturn = 0.6;
+const int bossScore = 1500;
+
+/// Below this share of its hit points it gets angry.
+const double bossAngryShare = 0.5;
+
+/// The entrance: it comes down from the top fence and cannot hurt or be hurt.
+const double bossEnterTime = 2.0;
+const double bossHomeX = worldWidth / 2;
+const double bossHomeY = 260;
+
+/// The warning circle where it lands is this much wider than the boss.
+const double bossLandMargin = 14;
+
+/// It wanders inside this band of the upper compound (centre of the boss).
+const double bossZoneTop = 215;
+const double bossZoneBottom = 430;
+const double bossSpeed = 38;
+const double bossAngrySpeedFactor = 1.5;
+
+/// It picks a new spot at least this often, within this far (sideways) of
+/// the player.
+const double bossWanderTime = 4.0;
+const double bossWanderSpread = 260;
+
+/// Free time between attacks, when the player can shoot in peace.
+const double bossPause = 1.7;
+const double bossAngryPauseFactor = 0.6;
+
+/// Each return multiplies the pause by this, down to the minimum.
+const double bossReturnPauseFactor = 0.85;
+const double bossPauseMin = 0.55;
+
+/// Ground slam: warning circles at and near the player.
+const double bossSlamWarn = 1.15;
+const double bossSlamWarnAngry = 0.95;
+const double bossSlamRadius = 76;
+const int bossSlamCircles = 2;
+const int bossSlamCirclesAngry = 3;
+const int bossSlamMaxCircles = 3;
+
+/// The extra circles land this far from the player.
+const double bossSlamSpreadMin = 95;
+const double bossSlamSpreadMax = 165;
+
+/// How long the squash after a slam is drawn.
+const double bossSlamSquashTime = 0.3;
+
+/// Sparks: a wind-up, then rings thrown outwards.
+const double bossSparkWarn = 0.95;
+const int bossSparkCount = 9;
+const int bossSparkAngryExtra = 2;
+const int bossSparkPerReturn = 1;
+const int bossSparkMax = 14;
+
+/// Rings per attack, and the gap between them.
+const int bossSparkVolleys = 1;
+const int bossSparkVolleysAngry = 2;
+const double bossSparkVolleyGap = 0.55;
+const double bossSparkSpeed = 115;
+const double bossSparkLife = 6.5;
+const double bossSparkRadius = 7;
+
+/// Summon: Shades over the fence.
+const double bossSummonWarn = 0.85;
+const int bossSummonCount = 2;
+const int bossSummonAngryExtra = 1;
+const int bossSummonMax = 4;
+
+/// Most summoned Shades alive at once.
+const int bossSummonMaxAlive = 5;
+
+/// Look: the pool of light around the boss.
+const double bossLightRadius = 120;
 
 
 // ════════════════════════════════════════════════════════════════════════════
