@@ -295,7 +295,78 @@ const List<int> aliveMax = [99, 3, 4, 3, 3];
 // UPGRADES
 // ════════════════════════════════════════════════════════════════════════════
 
-// (upgrade numbers go here)
+/// Each upgrade can be taken this many times.
+const int upgradeMaxLevel = 3;
+
+/// How many upgrades are offered after UP NEPA!.
+const int upgradeOfferSize = 3;
+
+/// The cards stay hidden this long into the bright time, so UP NEPA! is seen
+/// and a thumb already on the screen does not pick by accident.
+const double upgradeCardDelay = 0.6;
+
+// Big Torch: added per level.
+const double bigTorchLength = 55;
+const double bigTorchHalfAngle = 7 * math.pi / 180;
+
+// Fresh Batteries: bolt damage added per level, and the battery drain is
+// multiplied by the factor each level.
+const double freshBatteriesDamage = 0.5;
+const double freshBatteriesDrainFactor = 0.75;
+
+// Rechargeable Lamp: one lamp per level, evenly spaced on a circle round the
+// player.
+const double lampOrbitRadius = 78;
+
+/// Radians per second.
+const double lampOrbitSpeed = 2.4;
+
+/// An enemy this close to a lamp (plus its own radius) is burned.
+const double lampTouchRadius = 20;
+
+/// Points this close to a lamp count as lit.
+const double lampLightRadius = 66;
+
+/// Seconds between burns, and the damage of each.
+const double lampTick = 0.2;
+const double lampDamage = 1.2;
+
+// Mosquito Coil: a smoke ring round the player. Small damage to everything
+// inside, so it clears swarms of weak things and barely scratches big ones.
+const double coilRadius = 92;
+const double coilRadiusPerLevel = 20;
+const double coilTick = 0.5;
+const double coilDamage = 0.5;
+const double coilDamagePerLevel = 0.25;
+
+// Mama's Slippers. One entry per level.
+const List<double> slipperThrowInterval = [2.2, 2.2, 1.4];
+const List<int> slippersPerThrow = [1, 2, 2];
+const int maxSlippers = 6;
+
+/// Seconds into each night before the first throw.
+const double slipperFirstThrow = 0.5;
+
+/// Only enemies this close to the player are hunted.
+const double slipperRange = 360;
+const double slipperSpeed = 460;
+const double slipperRadius = 11;
+const double slipperDamage = 4;
+
+/// A slipper that has not caught anything after this long comes home.
+const double slipperMaxFlight = 2.5;
+
+/// Spin, in radians per second (for the drawing).
+const double slipperSpin = 14;
+
+// Inverter: hits blocked each night, per level.
+const int inverterChargesPerLevel = 1;
+
+// Running Shoes: speed added per level.
+const double runningShoesSpeed = 32;
+
+// Suya: hearts restored.
+const int suyaHearts = 1;
 
 
 // ════════════════════════════════════════════════════════════════════════════

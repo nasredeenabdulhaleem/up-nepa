@@ -49,7 +49,8 @@ void main() {
 
     run(sim, b.brightTime / 2);
     expect(sim.activeEnemies, 0, reason: 'nothing spawns while it is bright');
-    run(sim, b.brightTime / 2 + dt);
+    // The bright time waits until an upgrade is picked.
+    run(sim, b.brightTime / 2 + dt, SimInput()..pick = 0);
     expect(sim.phase, Phase.fading);
     run(sim, b.fadeTime + dt);
     expect(sim.phase, Phase.dark);
