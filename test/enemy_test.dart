@@ -1,0 +1,343 @@
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:up_nepa/game/balance.dart' as b;
+import 'package:up_nepa/rules/enemy_rules.dart';
+import 'package:up_nepa/rules/sim.dart';
+
+const dt = 1 / 60;
+const up = -math.pi / 2;
+const down = math.pi / 2;
+
+void run(GameSim sim, double seconds, [SimInput? input]) {
+  final i = input ?? SimInput();
+  for (var t = 0.0; t < seconds; t += dt) {
+    sim.step(dt, i);
+  }
+}
+
+/// A run where nothing comes over the fence by itself.
+GameSim quietSim(int seed, {int night = 1, bool invincible = true}) {
+  final sim = GameSim(seed: seed)..startRun();
+  if (night > 1) sim.debugSkipToNight(night);
+  sim.invincible = invincible;
+  sim.enemyRules.spawnRate = 0;
+  return sim;
+}
+
+int count(GameSim sim, EnemyKind kind) => sim.enemies.where((e) => e.active && e.kind == kind).length;
+
+/// An enemy that bolts can neither kill nor push, so only its own rules move it.
+Enemy tough(Enemy e) => e
+  ..hp = 1e9
+  ..knockbackScale = 0;
+
+void main() {
+  group('Creeper', () {
+    test('stands frozen in the torch beam, but still hurts to touch', () {
+      final sim = quietSim(1);
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px, y: sim.py - 150)!);
+      run(sim, 3, SimInput()..aimAngle = up);
+      expect(e.state, EnemyRules.creeperFrozen);
+      expect(e.x, sim.px);
+      expect(e.y, closeTo(sim.py - 150, 0.001));
+      expect(e.touchHurts, isTrue);
+    });
+
+    test('shivers first, then rushes, when the light leaves it', () {
+      final sim = quietSim(2);
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px, y: sim.py - 150)!);
+      run(sim, 0.5, SimInput()..aimAngle = up);
+      final away = SimInput()..aimAngle = down;
+
+      run(sim, b.creeperTellTime * 0.5, away);
+      expect(e.state, EnemyRules.creeperTell);
+      expect(e.y, closeTo(sim.py - 150, 0.001), reason: 'the rush is not instant');
+
+      run(sim, b.creeperTellTime * 0.5 + 0.3, away);
+      expect(e.state, EnemyRules.creeperRush);
+      expect(e.y, greaterThan(sim.py - 140), reason: 'it is coming');
+
+      // The torch comes back: it stops dead.
+      run(sim, 0.1, SimInput()..aimAngle = up);
+      final y = e.y;
+      run(sim, 1, SimInput()..aimAngle = up);
+      expect(e.state, EnemyRules.creeperFrozen);
+      expect(e.y, closeTo(y, 0.001));
+    });
+
+    test('is not stopped by the faint glow round the player', () {
+      final sim = quietSim(3, invincible: false);
+      tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px, y: sim.py - 150)!);
+      run(sim, 2, SimInput()..aimAngle = down);
+      expect(sim.hearts, b.playerHearts - 1, reason: 'with the torch turned away it reaches the player');
+    });
+  });
+
+  group('Big Shade', () {
+    test('splits into small Shades when it is killed', () {
+      for (var seed = 0; seed < 20; seed++) {
+        final sim = quietSim(seed, night: 3);
+        final big = sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: 100, y: 300)!;
+        expect(big.radius, greaterThan(b.shadeRadius));
+        expect(big.knockbackScale, lessThan(1));
+        sim.damage(big, 1e9);
+        expect(big.active, isFalse);
+        sim.step(dt, SimInput());
+        expect(sim.events, contains(SimEvent.split));
+        final n = count(sim, EnemyKind.smallShade);
+        expect(n, inInclusiveRange(b.bigShadeSplitMin, b.bigShadeSplitMax));
+        expect(count(sim, EnemyKind.bigShade), 0);
+        for (final e in sim.enemies.where((e) => e.active)) {
+          expect((e.x - 100).abs() + (e.y - 300).abs(), lessThan(40), reason: 'they appear where it died');
+          expect(e.radius, lessThan(b.shadeRadius));
+          expect(e.hp, lessThan(b.shadeHp + b.shadeHpPerNight * 2));
+        }
+      }
+    });
+
+    test('small Shades are faster than ordinary ones', () {
+      final sim = quietSim(1, night: 3);
+      final small = sim.enemyRules.spawnShade(sim, x: 100, y: 300, small: true, ignoreCap: true)!;
+      final normal = sim.enemyRules.spawnShade(sim, x: 100, y: 300)!;
+      expect(small.kind, EnemyKind.smallShade);
+      expect(small.speed, greaterThan(normal.speed));
+    });
+
+    test('does not split when UP NEPA! destroys it', () {
+      final sim = quietSim(4, night: 3);
+      sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: 100, y: 300);
+      sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: 400, y: 800);
+      sim.fillMeter();
+      final input = SimInput();
+      var splits = 0, smalls = 0;
+      while (sim.night == 3) {
+        sim.step(dt, input..pick = sim.offer.isNotEmpty && !sim.picked ? 0 : null);
+        if (sim.events.contains(SimEvent.split)) splits++;
+        smalls += count(sim, EnemyKind.smallShade);
+      }
+      sim.enemyRules.spawnRate = 0;
+      run(sim, 1);
+      expect(splits, 0);
+      expect(smalls + count(sim, EnemyKind.smallShade), 0);
+    });
+  });
+
+  group('Wire Snake', () {
+    test('slides to mid range, then warns with a line before it dashes', () {
+      final sim = quietSim(5);
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: sim.px, y: 120)!);
+      final input = SimInput()..aimAngle = down;
+      var t = 0.0;
+      while (e.state == EnemyRules.snakeApproach && t < 30) {
+        sim.step(dt, input);
+        t += dt;
+      }
+      expect(e.state, EnemyRules.snakeWarn);
+      expect(sim.py - e.y, closeTo(b.snakeStopRange, 3), reason: 'it stops at mid range');
+      final line = sim.telegraphs.where((t) => t.active && t.line).toList();
+      expect(line.length, 1);
+      expect(line.first.x, e.x);
+      expect(line.first.y, e.y);
+
+      // It stays put, sparking, for the whole warning.
+      final x0 = e.x, y0 = e.y;
+      var warned = 0.0;
+      while (e.state == EnemyRules.snakeWarn) {
+        expect(sim.events, isNot(contains(SimEvent.snakeDash)));
+        sim.step(dt, input);
+        warned += dt;
+      }
+      expect(warned, closeTo(b.snakeWarnTime, 2 * dt));
+      expect(sim.events, contains(SimEvent.snakeDash));
+      expect(e.state, EnemyRules.snakeDash);
+      expect(e.x, x0);
+      expect(e.y, y0);
+    });
+
+    test('dashes along the line it showed, even if the player moves', () {
+      final sim = quietSim(6, invincible: false);
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: sim.px, y: sim.py - 200)!);
+      sim.step(dt, SimInput()..aimAngle = down);
+      expect(e.state, EnemyRules.snakeWarn);
+      final line = sim.telegraphs.firstWhere((t) => t.active && t.line);
+      final endX = line.x2, endY = line.y2;
+      final x0 = e.x, y0 = e.y;
+      final dirX = e.vx, dirY = e.vy;
+      expect(dirX, closeTo(0, 1e-9));
+      expect(dirY, closeTo(1, 1e-9), reason: 'aimed at where the player stood');
+
+      // The player steps sideways once the warning shows.
+      final dodge = SimInput()
+        ..moveX = 1
+        ..aimAngle = down;
+      while (e.state != EnemyRules.snakeRest) {
+        sim.step(dt, dodge);
+        if (e.state == EnemyRules.snakeDash) {
+          // Still on the first line: no homing.
+          final along = (e.x - x0) * dirX + (e.y - y0) * dirY;
+          final off = (e.x - x0) * dirY - (e.y - y0) * dirX;
+          expect(off.abs(), lessThan(0.001));
+          expect(along, greaterThanOrEqualTo(0));
+        }
+      }
+      expect(e.x, closeTo(endX, 0.01));
+      expect(e.y, closeTo(endY, 0.01));
+      expect(e.y, greaterThan(sim.py), reason: 'the dash goes past where the player stood');
+      expect(sim.hearts, b.playerHearts, reason: 'a sideways step dodges it');
+
+      // After a rest it starts over.
+      run(sim, b.snakeRestTime + 2 * dt, SimInput()..aimAngle = down);
+      expect(e.state, isNot(EnemyRules.snakeRest));
+    });
+
+    test('hits a player who stands in the line', () {
+      final sim = quietSim(7, invincible: false);
+      tough(sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: sim.px, y: sim.py - 200)!);
+      run(sim, b.snakeWarnTime + 1, SimInput()..aimAngle = down);
+      expect(sim.hearts, b.playerHearts - 1);
+    });
+
+    test('its warning line goes when it is killed while sparking', () {
+      final sim = quietSim(8);
+      final e = sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: sim.px, y: sim.py - 200)!;
+      sim.step(dt, SimInput()..aimAngle = down);
+      expect(sim.telegraphs.where((t) => t.active).length, 1);
+      sim.damage(e, 1e9);
+      expect(sim.telegraphs.where((t) => t.active).length, 0);
+    });
+  });
+
+  group('Mosquitoes', () {
+    test('arrive as a group, and the whole swarm is worth a unit or two', () {
+      final sim = quietSim(9, night: 2);
+      final n = sim.enemyRules.spawnSwarm(sim);
+      expect(n, b.swarmSize);
+      final swarm = sim.enemies.where((e) => e.active).toList();
+      expect(swarm.length, n);
+      expect(swarm.every((e) => e.kind == EnemyKind.mosquito), isTrue);
+      for (final e in swarm) {
+        expect((e.x - swarm.first.x).abs(), lessThanOrEqualTo(b.swarmSpread));
+        expect((e.y - swarm.first.y).abs(), lessThanOrEqualTo(b.swarmSpread));
+        expect(e.hp, 1);
+        expect(e.radius, lessThan(b.shadeRadius));
+        expect(e.speed, greaterThan(b.shadeSpeedMax * 0.9));
+      }
+      expect(swarm.fold<int>(0, (sum, e) => sum + e.unitDrop), inInclusiveRange(1, 2));
+    });
+
+    test('weave from side to side on the way in', () {
+      final sim = quietSim(10, night: 2);
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.mosquito, x: sim.px, y: 120)!);
+      final input = SimInput()..aimAngle = down;
+      final startD = sim.py - e.y;
+      var left = 0.0, right = 0.0;
+      for (var i = 0; i < 120; i++) {
+        sim.step(dt, input);
+        left = math.min(left, e.x - sim.px);
+        right = math.max(right, e.x - sim.px);
+      }
+      expect(left, lessThan(-4));
+      expect(right, greaterThan(4));
+      expect(sim.py - e.y, lessThan(startD - 150), reason: 'and it is fast');
+    });
+
+    test('the spawner sends them several at a time', () {
+      var swarms = 0;
+      for (var seed = 0; seed < 10; seed++) {
+        final sim = GameSim(seed: seed)..startRun();
+        sim.debugSkipToNight(2);
+        sim.invincible = true;
+        final input = SimInput()..aimAngle = down;
+        var before = 0;
+        for (var i = 0; i < 60 * 40; i++) {
+          sim.step(dt, input);
+          if (sim.phase != Phase.dark) break;
+          final now = count(sim, EnemyKind.mosquito);
+          if (now > before) {
+            expect(now - before, greaterThanOrEqualTo(b.swarmMinRoom));
+            swarms++;
+          }
+          before = now;
+        }
+      }
+      expect(swarms, greaterThan(0));
+    });
+  });
+
+  group('Which nights', () {
+    test('no kind appears before its first night, and all of them do appear', () {
+      const first = {
+        EnemyKind.shade: 1,
+        EnemyKind.mosquito: 2,
+        EnemyKind.creeper: 3,
+        EnemyKind.bigShade: 3,
+        EnemyKind.smallShade: 3,
+        EnemyKind.wireSnake: 4,
+      };
+      final seen = <EnemyKind, int>{};
+      for (var seed = 0; seed < 25; seed++) {
+        final sim = GameSim(seed: seed)..startRun();
+        final input = SimInput();
+        for (var night = 1; night <= 6; night++) {
+          sim.debugSkipToNight(night);
+          sim.invincible = true;
+          for (var i = 0; i < 60 * 45 && sim.phase == Phase.dark; i++) {
+            sim.step(dt, input);
+            for (final e in sim.enemies) {
+              if (!e.active) continue;
+              expect(e.kind, isNot(EnemyKind.boss));
+              expect(night, greaterThanOrEqualTo(first[e.kind]!), reason: '${e.kind} on night $night, seed $seed');
+              seen[e.kind] = math.min(seen[e.kind] ?? 99, night);
+            }
+          }
+        }
+      }
+      for (final k in first.keys) {
+        expect(seen[k], first[k], reason: '$k should first show up on night ${first[k]}');
+      }
+      for (final k in first.keys) {
+        expect(GameSim().enemyRules.firstNight(k), first[k]);
+      }
+    });
+
+    test('night 1 is Shades only', () {
+      for (var seed = 0; seed < 10; seed++) {
+        final sim = GameSim(seed: seed)
+          ..startRun()
+          ..invincible = true;
+        final input = SimInput();
+        for (var i = 0; i < 60 * 60 && sim.night == 1; i++) {
+          sim.step(dt, input);
+          expect(sim.enemies.every((e) => !e.active || e.kind == EnemyKind.shade), isTrue);
+        }
+      }
+    });
+
+    test('the mix never goes over the cap, even deep into overtime', () {
+      for (final start in [4, 9, 30]) {
+        final sim = GameSim(seed: start)..startRun();
+        sim.debugSkipToNight(start);
+        sim.invincible = true;
+        final input = SimInput();
+        var most = 0;
+        for (var i = 0; i < 60 * 240; i++) {
+          sim.step(dt, input..pick = sim.offer.isNotEmpty && !sim.picked ? 0 : null);
+          // Small Shades come from splits, which are allowed past the cap.
+          final normal = sim.activeEnemies - count(sim, EnemyKind.smallShade);
+          expect(normal, lessThanOrEqualTo(sim.enemyCap));
+          expect(sim.activeEnemies, lessThanOrEqualTo(b.maxEnemies));
+          most = math.max(most, normal);
+        }
+        expect(most, greaterThan(5), reason: 'enemies did come');
+      }
+    });
+  });
+
+  test('the boss is left to its own module', () {
+    final sim = quietSim(11);
+    expect(sim.enemyRules.spawnKind(sim, EnemyKind.boss), isNull);
+    final e = sim.spawn(EnemyKind.boss, 100, 300)!;
+    expect(sim.enemyRules.updateEnemy(sim, e, dt), isFalse);
+  });
+}

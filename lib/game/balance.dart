@@ -158,7 +158,130 @@ const double aimDeadZone = 10;
 // appear on.
 // ════════════════════════════════════════════════════════════════════════════
 
-// (enemy numbers go here)
+// ── Small Shade (what a Big Shade splits into) ──────────────────────────────
+const double smallShadeRadius = 10;
+const double smallShadeHp = 2;
+
+/// A small Shade walks this much faster than an ordinary one.
+const double smallShadeSpeedScale = 1.35;
+const int scoreSmallShade = 5;
+
+/// Every kind below gets this share more hit points for each night after the
+/// night it first appears on (Mosquitoes stay at 1). It never stops growing,
+/// which is what keeps overtime getting harder.
+const double enemyHpGrowth = 0.1;
+
+// ── Mosquitoes ──────────────────────────────────────────────────────────────
+const double mosquitoRadius = 7;
+const double mosquitoHp = 1;
+const double mosquitoSpeed = 105;
+
+/// Sideways weaving: top speed, and how fast it swings (radians per second).
+const double mosquitoWeaveSpeed = 95;
+const double mosquitoWeaveRate = 7;
+
+/// How many arrive together. Each overtime night adds one, up to the limit.
+const int swarmSize = 5;
+const int swarmSizeMax = 9;
+
+/// A swarm arrives inside a circle this wide.
+const double swarmSpread = 34;
+
+/// Fewer free places than this and no swarm comes (a Shade comes instead).
+const int swarmMinRoom = 3;
+
+/// One Mosquito in this many drops a unit; the rest drop nothing.
+const int mosquitoesPerUnit = 3;
+const int scoreMosquito = 3;
+
+// ── Creeper ─────────────────────────────────────────────────────────────────
+const double creeperRadius = 13;
+const double creeperHp = 5;
+
+/// Speed in the dark. In light it does not move at all.
+const double creeperSpeed = 165;
+
+/// After the light leaves it, it shivers for this long before it rushes.
+const double creeperTellTime = 0.4;
+
+/// The faint glow round the player is too weak to freeze a Creeper: only the
+/// torch beam and real lights do. Set true and a Creeper can never reach a
+/// player who stands still.
+const bool creeperGlowFreezes = false;
+const double creeperKnockback = 0.35;
+const int creeperUnits = 2;
+const int scoreCreeper = 25;
+
+// ── Big Shade ───────────────────────────────────────────────────────────────
+const double bigShadeRadius = 28;
+const double bigShadeHp = 14;
+const double bigShadeSpeed = 30;
+const double bigShadeKnockback = 0.2;
+
+/// It splits into this many small Shades (picked at random in the range).
+const int bigShadeSplitMin = 2;
+const int bigShadeSplitMax = 3;
+
+/// How hard the small Shades are thrown apart.
+const double bigShadeSplitPush = 150;
+const int bigShadeUnits = 1;
+const int scoreBigShade = 40;
+
+// ── Wire Snake ──────────────────────────────────────────────────────────────
+const double snakeRadius = 12;
+const double snakeHp = 4;
+
+/// Speed while it slides into position.
+const double snakeSpeed = 75;
+
+/// It stops and starts sparking when it is this close to the player.
+const double snakeStopRange = 220;
+
+/// How long it sparks (and the line shows) before it dashes.
+const double snakeWarnTime = 0.9;
+const double snakeDashSpeed = 520;
+const double snakeDashLength = 330;
+
+/// Width of the warning line on the ground.
+const double snakeWarnWidth = 26;
+
+/// How long it lies still after a dash. This is the time to shoot it.
+const double snakeRestTime = 1.3;
+
+/// Knockback while sliding or resting. While sparking and dashing it cannot
+/// be pushed, so the line on the ground is always true.
+const double snakeKnockback = 0.8;
+const int snakeUnits = 2;
+const int scoreSnake = 30;
+
+// ── Which kinds come on which night ─────────────────────────────────────────
+/// Each time the spawn timer fires, one column is picked at random with these
+/// weights. One row per night; a kind's first night is the first row where its
+/// weight is above 0.
+///
+/// Columns: Shade, Mosquito swarm, Creeper, Big Shade, Wire Snake.
+const List<List<double>> spawnMix = [
+  [1, 0.00, 0.00, 0.00, 0.00], // night 1
+  [1, 0.13, 0.00, 0.00, 0.00], // night 2
+  [1, 0.13, 0.09, 0.06, 0.00], // night 3
+  [1, 0.15, 0.13, 0.09, 0.08], // night 4
+  [1, 0.17, 0.16, 0.11, 0.12], // night 5
+];
+
+/// After the last row, each further night adds this to every column…
+const List<double> spawnMixOvertime = [0, 0.015, 0.03, 0.02, 0.03];
+
+/// …for this many nights. After that only hit points keep growing.
+const int spawnMixOvertimeNights = 12;
+
+/// On its first night a kind stays away for this many seconds.
+const double newKindDelay = 7;
+
+/// Most alive at once of each kind (same columns; Mosquitoes count in
+/// swarms): on its first night, how many more each later night, and the limit.
+const List<int> aliveFirstNight = [99, 1, 1, 1, 1];
+const List<int> alivePerNight = [0, 1, 1, 1, 1];
+const List<int> aliveMax = [99, 3, 4, 3, 3];
 
 
 // ════════════════════════════════════════════════════════════════════════════
