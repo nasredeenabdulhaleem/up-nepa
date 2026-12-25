@@ -37,6 +37,11 @@ const double hitKnockbackRadius = 90;
 /// this far beyond touching distance, so the safe time is a real escape.
 const double hitClearMargin = 45;
 
+/// Enemies thrown back by a hit on the player stay dazed this long before
+/// they come again, so a player who is slow to move is not hit the instant
+/// the safe time ends.
+const double hitStaggerTime = 0.7;
+
 /// After the run ends, taps are ignored for this long, so a thumb still on
 /// the screen does not start a new run at once.
 const double gameOverLock = 0.7;

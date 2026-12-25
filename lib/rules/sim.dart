@@ -97,6 +97,10 @@ class Enemy {
   /// left before it is gone. It cannot hurt or be hurt on the way.
   double flee = 0;
 
+  /// Seconds left dazed after being thrown back by a hit on the player. A
+  /// dazed enemy does not move or attack by itself.
+  double stagger = 0;
+
   // Free for each kind's own behaviour.
   int state = 0;
   double timer = 0, vx = 0, vy = 0, angle = 0, wobble = 0;
@@ -112,6 +116,7 @@ class Enemy {
     score = b.scoreShade;
     lit = false;
     flee = 0;
+    stagger = 0;
     state = 0;
     timer = vx = vy = angle = wobble = 0;
   }
@@ -686,6 +691,16 @@ class GameSim {
         _flee(e, dt);
         continue;
       }
+      if (e.stagger > 0) {
+        // Dazed: it only slides with its knockback.
+        e.stagger -= dt;
+        e.x += e.kx * dt;
+        e.y += e.ky * dt;
+        e.kx *= decay;
+        e.ky *= decay;
+        if (e.flash > 0) e.flash -= dt;
+        continue;
+      }
       var handled = false;
       for (final m in modules) {
         if (m.updateEnemy(this, e, dt)) {
@@ -973,6 +988,7 @@ class GameSim {
       final nx = od > 0.001 ? ox / od : 1.0, ny = od > 0.001 ? oy / od : 0.0;
       var push = b.hitKnockback * o.knockbackScale;
       if (o.kind != EnemyKind.boss) {
+        o.stagger = b.hitStaggerTime;
         // Heavy ones are thrown less far, but every one of them ends up
         // clear of the player. (Knockback that decays at rate k carries a
         // body its speed divided by k.)

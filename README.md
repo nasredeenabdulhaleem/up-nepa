@@ -147,7 +147,7 @@ Recorded here so they can be questioned later.
 - **Two-thumb aim is by order, not by side of the screen**: the first finger down moves, a second finger aims. It works the same for left-handed players.
 - **The boss arrives when the night 5 meter fills**, and UP NEPA! is held back until it falls. It returns every 5 nights, stronger each time.
 - **When the boss lands, ordinary enemies run away** over the wall and give nothing. No new ones spawn during the fight except the Shades the boss calls: the generator's noise calls nobody while the boss is here. Without this the fight could not be won with a basic torch.
-- **The boss overheats.** It has 290 hit points. From 25 seconds after it lands, every hit does 12% more damage for each further second, up to 8 times. This keeps the fight between about 25 and 60 seconds whatever upgrades were picked. Overheating alone never ends the fight: the player still has to hit it.
+- **The boss overheats.** It has 290 hit points. From 25 seconds after it lands, every hit does 12% more damage for each further second, up to 8 times. This keeps the first boss fight between about 25 and 60 seconds on average, whatever upgrades were picked. Overheating alone never ends the fight: the player still has to hit it.
 - **The boss stays below its own health bar.** It wanders between y 270 and 430, and the bar only appears once the boss has come down past it.
 - **Auto-aim prefers the boss**, unless another enemy is within 150 of the player.
 - **The boss drops a battery cell each time it loses a fifth of its health**, so a long fight does not end with a flat torch.
@@ -157,7 +157,7 @@ Recorded here so they can be questioned later.
 - **A Big Shade splits** into 2 or 3 small Shades when it dies.
 - **A Wire Snake's dash is fixed once the warning line shows.** It does not follow you, so stepping off the line always works.
 - **The generator circle is safe, all the way to its drawn edge.** While it runs, a player whose centre is inside the circle cannot lose a heart to anything. Enemies are held their own size plus the player's size outside it, heavy ones are moved out as fast as light ones, snake dashes and their warning lines stop short of it, sparks die in it and boss slams never land on it. Everything its light reaches burns.
-- **The generator runs 10 seconds and dims slowly for the last 3** as a warning. Its noise calls small Shades for the first 5 seconds only. When the fuel runs out it backfires and throws back whatever was waiting at the edge, so the light going out is not an instant hit. The next fuel can appears 30 seconds after it stops.
+- **The generator runs 10 seconds and dims slowly for the last 3** as a warning. Its noise calls small Shades for the first 5 seconds only. When the fuel runs out it backfires and throws back whatever was waiting at the edge, so the light going out is not an instant hit. The next fuel can appears 30 seconds after it stops, or 8 seconds into the next night if that comes first.
 - **A hit throws every nearby enemy clear of the player**, heavy ones too, so the 1.3 seconds of safety are a real escape. The boss is not moved.
 - **Shades take 3 bolts on nights 1 and 2, 4 on nights 3 and 4, and 5 on night 5** with a plain torch. Spawning starts slow (one every 1.2 seconds) and reaches the old night 5 pace on night 5. This is what keeps the first nights kind to a new player.
 - **Words on screen say "click" and name keys on a computer, "tap" on a phone.** Every control works on both.
