@@ -10,11 +10,21 @@ An arcade shooter for web and Android. The power has gone out in a Nigerian comp
 | Phase | What | State |
 |---|---|---|
 | 1 | Pipeline: empty game on GitHub Pages, signed APK | done |
-| 2 | Light test: player, torch, darkness | next |
-| 3 | Fun test: Shades, units, meter, UP NEPA!, hearts, restart | |
-| 4 | Full game: all enemies, upgrades, battery, generator, boss | |
+| 2 | Light test: player, torch, darkness | done |
+| 3 | Fun test: Shades, units, meter, UP NEPA!, hearts, restart | done, **waiting for feedback** |
+| 4 | Full game: all enemies, upgrades, battery, generator, boss | next |
 | 5 | Look and sound | |
 | 6 | Finish: balance, performance, sharing, link preview | |
+
+## Controls
+
+| | Move | Aim |
+|---|---|---|
+| Phone, one thumb | Drag anywhere | Automatic: the torch turns to the nearest enemy |
+| Phone, two thumbs | First thumb down | A second thumb takes over the aim while it is held |
+| Computer | WASD or arrow keys | Mouse |
+
+Escape or P pauses on a computer. Leaving the tab or the app pauses too.
 
 ## How it is built
 
@@ -31,6 +41,19 @@ All three run on Linux, cache Flutter, cancel older runs on the same branch, and
 ## Tuning the game
 
 Every balance number lives in [lib/game/balance.dart](lib/game/balance.dart). Change it there, push to `main`, and the web version updates in a few minutes.
+
+## Code layout
+
+| Path | What |
+|---|---|
+| [lib/game/balance.dart](lib/game/balance.dart) | Every tunable number |
+| [lib/rules/sim.dart](lib/rules/sim.dart) | The rules, in plain Dart with no drawing. Enemies, bolts and units come from fixed-size pools |
+| [lib/rules/bot.dart](lib/rules/bot.dart) | The automatic test player |
+| [lib/game/up_nepa_game.dart](lib/game/up_nepa_game.dart) | Game loop and controls |
+| [lib/game/sim_view.dart](lib/game/sim_view.dart) | All drawing |
+| [test/sim_test.dart](test/sim_test.dart) | Tests for the rules, plus 200 bot runs |
+
+The test player prints its result in every `flutter test` run. On the phase 3 build it reaches night 4 on average, in runs of about two and a half minutes, and no run is endless. It plays worse than a person (it lets itself be cornered), so treat it as a floor.
 
 ## Android signing
 
@@ -70,6 +93,12 @@ rm key.pem cert.pem
 Recorded here so they can be questioned later.
 
 - **Play area is fixed at 540 x 960 world units, portrait.** Every device sees exactly this area, scaled to fit, so scores are comparable.
+- **Darkness is one offscreen layer**: a dark sheet with soft holes cut out for the torch beam, the glow around the player and the small lights. No blurs, and only one full-screen layer. Enemies are drawn under the sheet and their eyes on top of it, so anything outside the light shows as a pair of eyes.
+- **The torch fires light bolts** at the nearest enemy inside the beam. Aiming decides what gets hit; the player never presses a fire button.
+- **The rules run at a fixed 120 steps per second**, separate from the frame rate, so the game plays the same on a 60 Hz phone and a 144 Hz monitor.
+- **Two-thumb aim is by order, not by side of the screen**: the first finger down moves, a second finger aims. It works the same for left-handed players.
+- **After UP NEPA!, leftover units still give score** but do not count towards the next night's meter.
+- **`AUTOPLAY` and `WARP` build flags** let the test bot play and skip ahead. They exist so screenshots can be taken without a person, and are off in every published build.
 - **No Material or Cupertino widgets.** The app starts straight into the Flame game, with no stock Flutter styling and no icon fonts to download.
 - **Web renderer is bundled with the game** (`--no-web-resources-cdn`) instead of loaded from Google's CDN. The page makes no third-party requests.
 - **Web build is JavaScript plus CanvasKit, not WebAssembly Dart.** It is the build that behaves the same in Chrome, Safari, Firefox and Edge today.

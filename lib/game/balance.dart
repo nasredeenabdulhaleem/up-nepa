@@ -1,10 +1,143 @@
 /// Every tunable number in the game lives in this file.
 ///
-/// Phase 1 only needs the play area. Speeds, damage, timings and drop rates
-/// are added here as the game grows.
+/// Distances are in world units (the play area is 540 x 960), speeds in
+/// units per second, times in seconds, angles in radians.
 library;
 
-/// The fixed play area, in world units. Every device sees exactly this area
-/// (letterboxed if needed), so scores are fair.
+import 'dart:math' as math;
+
+// ── Play area ───────────────────────────────────────────────────────────────
+/// The fixed play area. Every device sees exactly this, so scores are fair.
 const double worldWidth = 540;
 const double worldHeight = 960;
+
+/// How close to the compound wall the player can walk.
+const double wallMargin = 22;
+
+/// The top strip is kept for the HUD; the player cannot walk under it.
+const double hudHeight = 84;
+
+/// Rules run at this fixed rate whatever the screen's frame rate is.
+const double fixedStep = 1 / 120;
+
+// ── Player ──────────────────────────────────────────────────────────────────
+const double playerRadius = 15;
+const double playerSpeed = 200;
+const int playerHearts = 3;
+
+/// Safe time after being hit.
+const double hitSafetyTime = 1.3;
+
+/// How hard an enemy is thrown back when it hits the player.
+const double hitKnockback = 320;
+
+// ── Torch ───────────────────────────────────────────────────────────────────
+const double beamLength = 310;
+const double beamHalfAngle = 30 * math.pi / 180;
+
+/// How fast the torch turns when it aims by itself.
+const double autoAimTurnRate = 7.5;
+
+/// Seconds between light bolts.
+const double fireInterval = 0.2;
+const double boltSpeed = 620;
+const double boltRadius = 5;
+const double boltDamage = 1;
+const double boltKnockback = 70;
+const int maxBolts = 32;
+
+// ── Shade ───────────────────────────────────────────────────────────────────
+const double shadeRadius = 16;
+const double shadeHp = 3;
+
+/// Extra hit points per night after the first.
+const double shadeHpPerNight = 0.34;
+const double shadeSpeed = 50;
+const double shadeSpeedPerNight = 6;
+const double shadeSpeedMax = 110;
+
+// ── Spawning ────────────────────────────────────────────────────────────────
+/// Seconds between spawns at the start of night 1.
+const double spawnInterval = 1.25;
+
+/// Each night multiplies the interval by this.
+const double spawnIntervalNightFactor = 0.9;
+const double spawnIntervalMin = 0.3;
+
+/// Within one night, spawning speeds up to this share of the interval…
+const double spawnRampTo = 0.6;
+
+/// …over this many seconds.
+const double spawnRampTime = 45;
+
+/// Enemies never spawn closer to the player than this.
+const double spawnMinDistance = 240;
+
+/// Most enemies alive at once on night 1, and how many more each night.
+const int enemyCapBase = 10;
+const int enemyCapPerNight = 3;
+
+/// Hard limit, whatever the night.
+const int maxEnemies = 48;
+
+// ── Units and the meter ─────────────────────────────────────────────────────
+/// Units needed to fill the meter on night 1, and how many more each night.
+const int meterBase = 18;
+const int meterPerNight = 7;
+
+const double unitPickupRadius = 20;
+
+/// Units fly to the player from this far away.
+const double unitMagnetRadius = 95;
+const double unitFlySpeed = 460;
+
+/// Units vanish after this long on the ground.
+const double unitLifetime = 14;
+const int maxUnits = 64;
+
+// ── UP NEPA! ────────────────────────────────────────────────────────────────
+/// The hush before the light comes back.
+const double silenceTime = 0.5;
+
+/// How long the wave of light takes to cross the compound.
+const double waveTime = 0.9;
+
+/// Bright and safe time after the wave.
+const double brightTime = 4.0;
+
+/// How long the bulbs take to die, and in how many steps.
+const double fadeTime = 2.0;
+const int fadeSteps = 4;
+
+// ── Score ───────────────────────────────────────────────────────────────────
+const int scoreShade = 10;
+const int scoreUnit = 2;
+
+/// Multiplied by the night number when UP NEPA! happens.
+const int scoreNight = 100;
+
+// ── Look (numbers only; colours live with the drawing code) ─────────────────
+/// How dark the night is. 1 is pitch black.
+const double darkness = 0.93;
+
+/// Radius of the faint glow around the player.
+const double playerGlowRadius = 62;
+
+/// Small lights that are always on: x, y, radius.
+const List<List<double>> smallLights = [
+  [70, 150, 70],
+  [470, 880, 60],
+];
+
+/// Screen shake in world units, and how long it lasts.
+const double shakeUpNepa = 7;
+const double shakeUpNepaTime = 0.6;
+const double shakeHit = 5;
+const double shakeHitTime = 0.25;
+
+// ── Touch controls ──────────────────────────────────────────────────────────
+/// Drag this far (screen points) for full speed.
+const double stickRadius = 56;
+
+/// The aim thumb must move this far before it takes over the aim.
+const double aimDeadZone = 10;

@@ -1,109 +1,218 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
+import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-import 'balance.dart';
+import '../rules/bot.dart';
+import '../rules/sim.dart';
+import 'balance.dart' as b;
+import 'sim_view.dart';
 
-/// Build label shown in the corner, set by CI with --dart-define=BUILD=...
+/// Build label shown on the start screen, set by CI with --dart-define=BUILD=...
 const String buildLabel = String.fromEnvironment('BUILD', defaultValue: 'dev');
 
-const Color nightBlue = Color(0xFF0B1030);
-const Color compoundBlue = Color(0xFF141B4D);
-const Color warmYellow = Color(0xFFFFD45A);
+/// Debug only: --dart-define=AUTOPLAY=true lets the test bot play, which is
+/// how screenshots are taken without a person at the controls.
+const bool autoplay = bool.fromEnvironment('AUTOPLAY');
 
-/// Phase 1: an empty game that proves the pipeline. One fixed-size compound,
-/// one bulb that pulses, and the build label.
-class UpNepaGame extends FlameGame {
+/// Debug only, with AUTOPLAY: skip this many seconds ahead at start-up, or
+/// with a negative number, skip to the first UP NEPA! wave.
+const int warp = int.fromEnvironment('WARP');
+
+/// Connects the rules ([GameSim]) to the screen and the controls.
+class UpNepaGame extends FlameGame with KeyboardEvents {
   UpNepaGame()
       : super(
           camera: CameraComponent.withFixedResolution(
-            width: worldWidth,
-            height: worldHeight,
+            width: b.worldWidth,
+            height: b.worldHeight,
           ),
         );
 
+  final GameSim sim = GameSim();
+  final SimInput _input = SimInput();
+
+  bool runPaused = false;
+  double _accumulator = 0;
+
+  // Screen shake.
+  double _shakeTime = 0, _shakeLength = 1, _shakeSize = 0, _clock = 0;
+
+  // Touch: the first finger moves, a second finger aims.
+  int? _movePointer, _aimPointer;
+  Offset _moveStart = Offset.zero, _aimStart = Offset.zero;
+  double _stickX = 0, _stickY = 0;
+  double? _touchAim;
+
+  // Mouse and keyboard.
+  Vector2? _mouseWorld;
+  bool _startRequested = false;
+  final Set<LogicalKeyboardKey> _keys = {};
+
   @override
-  Color backgroundColor() => nightBlue;
+  Color backgroundColor() => const Color(0xFF070A20);
 
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
-    world.add(_Compound());
-    world.add(_Bulb()..position = Vector2(worldWidth / 2, worldHeight * 0.42));
-    world.add(
-      TextComponent(
-        text: 'UP NEPA!',
-        anchor: Anchor.center,
-        position: Vector2(worldWidth / 2, worldHeight * 0.26),
-        textRenderer: TextPaint(
-          style: const TextStyle(
-            color: warmYellow,
-            fontSize: 72,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 2,
-          ),
-        ),
-      ),
-    );
-    world.add(
-      TextComponent(
-        text: 'Phase 1: the pipeline works',
-        anchor: Anchor.center,
-        position: Vector2(worldWidth / 2, worldHeight * 0.58),
-        textRenderer: TextPaint(
-          style: const TextStyle(color: Color(0xFFB8C0FF), fontSize: 24),
-        ),
-      ),
-    );
-    world.add(
-      TextComponent(
-        text: 'build $buildLabel',
-        anchor: Anchor.bottomCenter,
-        position: Vector2(worldWidth / 2, worldHeight - 24),
-        textRenderer: TextPaint(
-          style: const TextStyle(color: Color(0x99B8C0FF), fontSize: 16),
-        ),
-      ),
-    );
+    world.add(SimView());
+    if (autoplay && warp != 0) {
+      sim.startRun();
+      for (var t = 0.0; warp < 0 ? sim.waveRadius < 200 - warp : t < warp; t += b.fixedStep) {
+        botThink(sim, _input);
+        sim.step(b.fixedStep, _input);
+      }
+    }
   }
-}
 
-class _Compound extends Component {
-  final Paint _fill = Paint()..color = compoundBlue;
-  final Paint _wall = Paint()
-    ..color = const Color(0xFF2A3380)
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 6;
-
-  @override
-  void render(Canvas canvas) {
-    const rect = Rect.fromLTWH(0, 0, worldWidth, worldHeight);
-    canvas.drawRect(rect, _fill);
-    canvas.drawRect(rect.deflate(3), _wall);
+  Offset get shakeOffset {
+    if (_shakeTime <= 0) return Offset.zero;
+    final size = _shakeSize * (_shakeTime / _shakeLength);
+    return Offset(math.sin(_clock * 71) * size, math.cos(_clock * 53) * size);
   }
-}
 
-class _Bulb extends PositionComponent {
-  double _time = 0;
-  final Paint _glow = Paint();
-  final Paint _core = Paint()..color = warmYellow;
-
-  @override
-  void update(double dt) => _time += dt;
+  void _shake(double size, double time) {
+    _shakeSize = size;
+    _shakeTime = _shakeLength = time;
+  }
 
   @override
-  void render(Canvas canvas) {
-    final pulse = 0.5 + 0.5 * math.sin(_time * 2.2);
-    final radius = 90 + 30 * pulse;
-    _glow.shader = ui.Gradient.radial(
-      Offset.zero,
-      radius,
-      [warmYellow.withValues(alpha: 0.55), warmYellow.withValues(alpha: 0)],
-    );
-    canvas.drawCircle(Offset.zero, radius, _glow);
-    canvas.drawCircle(Offset.zero, 22, _core);
+  void update(double dt) {
+    super.update(dt);
+    _clock += dt;
+    if (_shakeTime > 0) _shakeTime -= dt;
+    if (runPaused) return;
+
+    // The rules always advance in fixed steps, so the game plays the same at
+    // any frame rate. Long gaps (a hidden tab) are dropped, not replayed.
+    _accumulator += math.min(dt, 0.1);
+    while (_accumulator >= b.fixedStep) {
+      _accumulator -= b.fixedStep;
+      _fillInput();
+      sim.step(b.fixedStep, _input);
+      _startRequested = false;
+      for (final event in sim.events) {
+        if (event == SimEvent.upNepa) _shake(b.shakeUpNepa, b.shakeUpNepaTime);
+        if (event == SimEvent.playerHit) _shake(b.shakeHit, b.shakeHitTime);
+      }
+    }
+  }
+
+  void _fillInput() {
+    if (autoplay) {
+      botThink(sim, _input);
+      _input.start = sim.phase == Phase.ready;
+      return;
+    }
+    var mx = _stickX, my = _stickY;
+    if (_keys.contains(LogicalKeyboardKey.keyA) || _keys.contains(LogicalKeyboardKey.arrowLeft)) mx -= 1;
+    if (_keys.contains(LogicalKeyboardKey.keyD) || _keys.contains(LogicalKeyboardKey.arrowRight)) mx += 1;
+    if (_keys.contains(LogicalKeyboardKey.keyW) || _keys.contains(LogicalKeyboardKey.arrowUp)) my -= 1;
+    if (_keys.contains(LogicalKeyboardKey.keyS) || _keys.contains(LogicalKeyboardKey.arrowDown)) my += 1;
+    double? aim = _touchAim;
+    final mouse = _mouseWorld;
+    if (aim == null && mouse != null) {
+      aim = math.atan2(mouse.y - sim.py, mouse.x - sim.px);
+    }
+    _input
+      ..moveX = mx
+      ..moveY = my
+      ..aimAngle = aim
+      ..start = _startRequested;
+  }
+
+  // ── Pointer input, sent by the Listener in main.dart ──────────────────────
+
+  void pointerDown(PointerDownEvent e) {
+    if (runPaused) {
+      runPaused = false;
+      return;
+    }
+    if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
+      _startRequested = true;
+    }
+    if (e.kind == PointerDeviceKind.mouse) {
+      _mouseWorld = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+      return;
+    }
+    // A finger on the screen switches off mouse aim.
+    _mouseWorld = null;
+    if (_movePointer == null) {
+      _movePointer = e.pointer;
+      _moveStart = e.localPosition;
+      _stickX = _stickY = 0;
+    } else if (_aimPointer == null) {
+      _aimPointer = e.pointer;
+      _aimStart = e.localPosition;
+    }
+  }
+
+  void pointerMove(PointerEvent e) {
+    if (e.kind == PointerDeviceKind.mouse) {
+      _mouseWorld = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+      return;
+    }
+    if (e.pointer == _movePointer) {
+      var d = (e.localPosition - _moveStart) / b.stickRadius;
+      if (d.distance > 1) {
+        d = d / d.distance;
+        // Let the stick follow the thumb, so reversing direction is instant.
+        _moveStart = e.localPosition - d * b.stickRadius;
+      }
+      _stickX = d.dx;
+      _stickY = d.dy;
+    } else if (e.pointer == _aimPointer) {
+      final d = e.localPosition - _aimStart;
+      if (d.distance >= b.aimDeadZone) _touchAim = math.atan2(d.dy, d.dx);
+    }
+  }
+
+  void pointerUp(PointerEvent e) {
+    if (e.pointer == _movePointer) {
+      _movePointer = null;
+      _stickX = _stickY = 0;
+    } else if (e.pointer == _aimPointer) {
+      _aimPointer = null;
+      _touchAim = null;
+    }
+  }
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────
+
+  @override
+  KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
+    _keys
+      ..clear()
+      ..addAll(keysPressed);
+    if (event is KeyDownEvent) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
+        if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = !runPaused;
+      } else if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
+        if (runPaused) {
+          runPaused = false;
+        } else if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
+          _startRequested = true;
+        }
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  void lifecycleStateChange(AppLifecycleState state) {
+    super.lifecycleStateChange(state);
+    // Leaving the tab or the app pauses the run and lets go of every control.
+    if (state != AppLifecycleState.resumed) {
+      _keys.clear();
+      _movePointer = _aimPointer = null;
+      _stickX = _stickY = 0;
+      _touchAim = null;
+      if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = true;
+    }
   }
 }
