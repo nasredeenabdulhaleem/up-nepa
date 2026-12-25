@@ -86,7 +86,7 @@ void main() {
     bool tapArea(DebugLayer l, GameSim sim, Rect r, int times) {
       var swallowed = true;
       for (var i = 0; i < times; i++) {
-        l.update(0.1);
+        l.advance(0.1);
         swallowed = l.tapAt(sim, r.center.dx, r.center.dy, pause) && swallowed;
       }
       return swallowed;
@@ -111,7 +111,7 @@ void main() {
       final sim = GameSim(seed: 1);
       final l = DebugLayer();
       for (var i = 0; i < 10; i++) {
-        l.update(b.debugTapWindow / 2);
+        l.advance(b.debugTapWindow / 2);
         l.tapAt(sim, 270, 930, pause);
       }
       expect(l.on, isFalse);
@@ -133,7 +133,7 @@ void main() {
       final l = DebugLayer();
       final c = DebugLayer.hudArea.center;
       for (var i = 0; i < b.debugTapCount; i++) {
-        l.update(0.1);
+        l.advance(0.1);
         expect(l.tapAt(sim, c.dx, c.dy, pause), isFalse, reason: 'the thumb can still start a drag here');
       }
       expect(l.on, isTrue, reason: 'the taps still counted');

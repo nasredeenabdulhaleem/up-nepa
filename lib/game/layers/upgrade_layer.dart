@@ -147,7 +147,7 @@ class UpgradeLayer extends ViewLayer {
   }
 
   @override
-  void over(Canvas canvas, SimView v) {
+  void groundGlow(Canvas canvas, SimView v) {
     if (!_inPlay(v)) return;
     final s = v.sim;
     final u = s.upgradeRules;

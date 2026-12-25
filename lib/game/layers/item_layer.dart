@@ -83,7 +83,7 @@ class ItemLayer extends ViewLayer {
   static bool _playing(GameSim s) => s.phase != Phase.ready && s.phase != Phase.gameOver;
 
   @override
-  void under(Canvas canvas, SimView v) {
+  void ground(Canvas canvas, SimView v) {
     final it = v.sim.itemRules;
     if (it.generatorOn) {
       // The safe floor.
@@ -174,7 +174,7 @@ class ItemLayer extends ViewLayer {
   }
 
   @override
-  void over(Canvas canvas, SimView v) {
+  void groundGlow(Canvas canvas, SimView v) {
     final s = v.sim;
     final it = s.itemRules;
     final t = v.time;

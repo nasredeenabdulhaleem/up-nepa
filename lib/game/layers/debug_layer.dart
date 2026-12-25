@@ -173,7 +173,10 @@ class DebugLayer extends ViewLayer {
   }
 
   @override
-  void update(double dt) {
+  void update(double dt, SimView v) => advance(dt);
+
+  /// Move the clock on. Apart from [update] so it can be tested without a view.
+  void advance(double dt) {
     // Called once per rendered frame, even while the run is paused.
     _clock += dt;
     frames.add(dt);

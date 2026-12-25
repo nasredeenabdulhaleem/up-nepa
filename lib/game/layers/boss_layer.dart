@@ -142,7 +142,7 @@ class BossLayer extends ViewLayer {
   }
 
   @override
-  void under(Canvas canvas, SimView v) {
+  void ground(Canvas canvas, SimView v) {
     _pose(v);
     final sim = v.sim;
     if (!_visible) {
@@ -289,7 +289,7 @@ class BossLayer extends ViewLayer {
   }
 
   @override
-  void over(Canvas canvas, SimView v) {
+  void groundGlow(Canvas canvas, SimView v) {
     final sim = v.sim;
     if (sim.hugeUpNepa && sim.phase == Phase.wave) _drawBlast(canvas, v);
     if (!_visible) return;

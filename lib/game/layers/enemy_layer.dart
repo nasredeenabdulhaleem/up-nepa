@@ -32,7 +32,7 @@ class EnemyLayer extends ViewLayer {
   static const double _snakeJointGap = 7;
 
   @override
-  void under(Canvas canvas, SimView v) {
+  void ground(Canvas canvas, SimView v) {
     for (final e in v.sim.enemies) {
       if (!e.active) continue;
       final hit = e.flash > 0;
@@ -179,7 +179,7 @@ class EnemyLayer extends ViewLayer {
   }
 
   @override
-  void over(Canvas canvas, SimView v) {
+  void groundGlow(Canvas canvas, SimView v) {
     if (v.sim.phase == Phase.bright) return;
     for (final e in v.sim.enemies) {
       if (!e.active) continue;

@@ -1,16 +1,17 @@
 import 'dart:math' as math;
 
-import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../audio/game_audio.dart';
 import '../rules/bot.dart';
 import '../rules/sim.dart';
 import 'balance.dart' as b;
 import 'layers/debug_layer.dart';
+import 'settings.dart';
 import 'sim_view.dart';
 
 /// Build label shown on the start screen, set by CI with --dart-define=BUILD=...
@@ -24,15 +25,15 @@ const bool autoplay = bool.fromEnvironment('AUTOPLAY');
 /// with a negative number, skip to the first UP NEPA! wave.
 const int warp = int.fromEnvironment('WARP');
 
+/// Debug only, with AUTOPLAY: start on this night (before any WARP). Use
+/// [b.debugBossNight] with BOSS=true to go straight to the boss.
+const int startNight = int.fromEnvironment('NIGHT');
+const bool startBoss = bool.fromEnvironment('BOSS');
+
 /// Connects the rules ([GameSim]) to the screen and the controls.
 class UpNepaGame extends FlameGame with KeyboardEvents {
-  UpNepaGame()
-      : super(
-          camera: CameraComponent.withFixedResolution(
-            width: b.worldWidth,
-            height: b.worldHeight,
-          ),
-        );
+  final Settings settings = Settings();
+  late final GameAudio audio = GameAudio(settings);
 
   final GameSim sim = GameSim();
   final SimInput _input = SimInput();
@@ -49,6 +50,13 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   /// Pause or carry on. Does nothing when no run is on.
   void togglePause() {
     if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) _setPaused(!runPaused);
+  }
+
+  /// Start a run (from the start screen or after game over). Sound may only
+  /// begin on a press, so this is also where it is switched on.
+  void requestStart() {
+    _startRequested = true;
+    audio.unlock();
   }
 
   void _setPaused(bool paused) {
@@ -70,7 +78,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   double? _touchAim;
 
   // Mouse and keyboard.
-  Vector2? _mouseWorld;
+  Offset? _mouseWorld;
   bool _startRequested = false;
   final Set<LogicalKeyboardKey> _keys = {};
 
@@ -79,14 +87,46 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   @override
   Future<void> onLoad() async {
-    camera.viewfinder.anchor = Anchor.topLeft;
-    world.add(view);
-    if (autoplay && warp != 0) {
+    add(view);
+    // Neither of these may hold the game up or stop it starting.
+    settings.load().then((_) => audio.refresh()).catchError((Object _) {});
+    audio.load().catchError((Object _) {});
+    if (autoplay && (warp != 0 || startNight > 0)) {
       sim.startRun();
+      if (startNight > 0) sim.debugSkipToNight(startNight);
+      if (startBoss) sim.fillMeter();
+      // Play ahead, drawing nothing, so a still picture can be taken of any
+      // moment. The view is updated too, so its animations are under way.
+      var frame = 0;
       for (var t = 0.0; warp < 0 ? sim.waveRadius < 200 - warp : t < warp; t += b.fixedStep) {
-        botThink(sim, _input);
-        sim.step(b.fixedStep, _input);
+        _step();
+        if ((frame++).isOdd) view.update(b.fixedStep * 2);
       }
+    }
+  }
+
+  /// One fixed step of the rules, with everything that follows from it.
+  void _step() {
+    _fillInput();
+    sim.step(b.fixedStep, _input);
+    _startRequested = false;
+    pendingPick = null;
+    for (final event in sim.events) {
+      switch (event) {
+        case SimEvent.upNepa:
+          if (sim.hugeUpNepa) {
+            _shake(b.shakeHugeUpNepa, b.shakeHugeUpNepaTime);
+          } else {
+            _shake(b.shakeUpNepa, b.shakeUpNepaTime);
+          }
+        case SimEvent.playerHit:
+          _shake(b.shakeHit, b.shakeHitTime);
+        case SimEvent.bossSlam:
+          _shake(b.shakeBossSlam, b.shakeBossSlamTime);
+        default:
+      }
+      view.event(event);
+      audio.event(event, sim);
     }
   }
 
@@ -108,6 +148,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     super.update(dt);
     _clock += dt;
     if (_shakeTime > 0) _shakeTime -= dt;
+    audio.update(dt, sim, paused: runPaused);
     if (runPaused) return;
 
     // The rules always advance in fixed steps, so the game plays the same at
@@ -115,25 +156,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     _accumulator += math.min(dt, 0.1);
     while (_accumulator >= b.fixedStep) {
       _accumulator -= b.fixedStep;
-      _fillInput();
-      sim.step(b.fixedStep, _input);
-      _startRequested = false;
-      pendingPick = null;
-      for (final event in sim.events) {
-        switch (event) {
-          case SimEvent.upNepa:
-            if (sim.hugeUpNepa) {
-              _shake(b.shakeHugeUpNepa, b.shakeHugeUpNepaTime);
-            } else {
-              _shake(b.shakeUpNepa, b.shakeUpNepaTime);
-            }
-          case SimEvent.playerHit:
-            _shake(b.shakeHit, b.shakeHitTime);
-          case SimEvent.bossSlam:
-            _shake(b.shakeBossSlam, b.shakeBossSlamTime);
-          default:
-        }
-      }
+      _step();
     }
   }
 
@@ -151,7 +174,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     double? aim = _touchAim;
     final mouse = _mouseWorld;
     if (aim == null && mouse != null) {
-      aim = math.atan2(mouse.y - sim.py, mouse.x - sim.px);
+      aim = math.atan2(mouse.dy - sim.py, mouse.dx - sim.px);
     }
     _input
       ..moveX = mx
@@ -165,18 +188,18 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   void pointerDown(PointerDownEvent e) {
     // Layers (upgrade cards, the debug display) get the first chance.
-    final w = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+    final w = view.toDesign(e.localPosition);
     for (final l in view.layers.reversed) {
-      if (l.tap(view, w.x, w.y)) return;
+      if (l.tap(view, w.dx, w.dy)) return;
     }
     // The tap that carries on from a pause can go straight into a drag: the
     // thumb does not have to lift and press again.
     if (runPaused) _setPaused(false);
     if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
-      _startRequested = true;
+      requestStart();
     }
     if (e.kind == PointerDeviceKind.mouse) {
-      _mouseWorld = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+      _mouseWorld = view.groundAt(e.localPosition);
       return;
     }
     // A finger on the screen switches off mouse aim.
@@ -193,7 +216,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   void pointerMove(PointerEvent e) {
     if (e.kind == PointerDeviceKind.mouse) {
-      _mouseWorld = camera.globalToLocal(Vector2(e.localPosition.dx, e.localPosition.dy));
+      _mouseWorld = view.groundAt(e.localPosition);
       return;
     }
     if (e.pointer == _movePointer) {
@@ -269,7 +292,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
         if (runPaused) {
           _setPaused(false);
         } else if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
-          _startRequested = true;
+          requestStart();
         }
       }
     }
@@ -280,6 +303,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   void lifecycleStateChange(AppLifecycleState state) {
     super.lifecycleStateChange(state);
     // Leaving the tab or the app pauses the run and lets go of every control.
+    audio.refresh(hidden: state != AppLifecycleState.resumed);
     if (state != AppLifecycleState.resumed) {
       _keys.clear();
       _movePointer = _aimPointer = null;
