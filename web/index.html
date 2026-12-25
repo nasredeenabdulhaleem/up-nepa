@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="The light is gone and the darkness is coming over the fence. Survive the night with your torch.">
+  <meta name="theme-color" content="#0B1030">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="UP NEPA!">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>UP NEPA!</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* No scrolling, zooming, pull-to-refresh or text selection during play. */
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; position: fixed; inset: 0;
+      background: #0B1030;
+      overscroll-behavior: none; touch-action: none;
+      -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    }
+    #loading {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: #0B1030; color: #FFD45A;
+      font: 900 44px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      letter-spacing: 2px;
+      transition: opacity .35s ease;
+    }
+    #loading.done { opacity: 0; pointer-events: none; }
+    #loading .bulb {
+      width: 28px; height: 28px; border-radius: 50%; background: #FFD45A; margin-bottom: 28px;
+      animation: glow 1.6s ease-in-out infinite;
+    }
+    #loading small { margin-top: 14px; font: 500 14px/1 system-ui, sans-serif; letter-spacing: 1px; color: #B8C0FF; }
+    @keyframes glow {
+      0%, 100% { box-shadow: 0 0 10px 2px rgba(255, 212, 90, .25); opacity: .55; }
+      50% { box-shadow: 0 0 46px 18px rgba(255, 212, 90, .5); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) { #loading .bulb { animation: none; } }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="bulb"></div>
+    UP NEPA!
+    <small>waiting for light…</small>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      el.classList.add('done');
+      setTimeout(function () { el.remove(); }, 400);
+    });
+    // Safari ignores user-scalable=no, so block pinch and double-tap zoom here.
+    document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+    document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+    document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

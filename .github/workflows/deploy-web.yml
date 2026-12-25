@@ -1,0 +1,72 @@
+name: deploy-web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'web/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - '.github/workflows/deploy-web.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build web
+        # --no-web-resources-cdn bundles the renderer with the game, so the
+        # page makes no requests to any third party.
+        run: >
+          flutter build web --release
+          --base-href "/${{ github.event.repository.name }}/"
+          --no-web-resources-cdn
+          --no-source-maps
+          --dart-define=BUILD=web.${{ github.run_number }}
+      - name: Report download size
+        run: |
+          cd build/web
+          {
+            echo "### First download (gzip)"
+            echo "| File | Size |"
+            echo "|---|---|"
+            for f in index.html flutter_bootstrap.js main.dart.js canvaskit/chromium/canvaskit.wasm canvaskit/canvaskit.wasm; do
+              [ -f "$f" ] && echo "| $f | $(gzip -9c "$f" | wc -c | numfmt --to=iec) |"
+            done
+            echo
+            echo "Chrome and Edge fetch the chromium wasm; Safari and Firefox fetch the other one. Only one is downloaded."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+      - id: deployment
+        uses: actions/deploy-pages@v5
