@@ -258,6 +258,17 @@ void main() {
       expect(sim.activeEnemies, 0);
     });
 
+    test('skipping forgets a carried fuel can and the units on the ground', () {
+      final sim = GameSim(seed: 2)..debugSkipToNight(3);
+      sim.itemRules.carryingFuel = true;
+      sim.dropUnit(200, 300);
+      sim.dropUnit(300, 400);
+      sim.debugSkipToNight(4);
+      expect(sim.itemRules.carryingFuel, isFalse);
+      expect(sim.units.any((u) => u.active), isFalse);
+      expect(sim.meter, 0);
+    });
+
     test('a filled meter brings the hush on the next step', () {
       final sim = GameSim(seed: 2)
         ..startRun()

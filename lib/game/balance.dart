@@ -33,6 +33,10 @@ const double hitSafetyTime = 1.3;
 const double hitKnockback = 320;
 const double hitKnockbackRadius = 90;
 
+/// Whatever its weight, every ordinary enemy in that radius ends up at least
+/// this far beyond touching distance, so the safe time is a real escape.
+const double hitClearMargin = 45;
+
 /// After the run ends, taps are ignored for this long, so a thumb still on
 /// the screen does not start a new run at once.
 const double gameOverLock = 0.7;
@@ -67,20 +71,20 @@ const double hitFlashTime = 0.1;
 
 // ── Shade ───────────────────────────────────────────────────────────────────
 const double shadeRadius = 16;
-const double shadeHp = 3;
+const double shadeHp = 2.5;
 
 /// Extra hit points per night after the first.
-const double shadeHpPerNight = 0.34;
-const double shadeSpeed = 58;
-const double shadeSpeedPerNight = 7.5;
+const double shadeHpPerNight = 0.465;
+const double shadeSpeed = 50;
+const double shadeSpeedPerNight = 9.5;
 const double shadeSpeedMax = 110;
 
 // ── Spawning ────────────────────────────────────────────────────────────────
 /// Seconds between spawns at the start of night 1.
-const double spawnInterval = 0.85;
+const double spawnInterval = 1.2;
 
 /// Each night multiplies the interval by this.
-const double spawnIntervalNightFactor = 0.96;
+const double spawnIntervalNightFactor = 0.88;
 
 /// In overtime (after the first boss night) each night multiplies it by this
 /// as well, so no run lasts for ever.
@@ -170,7 +174,7 @@ const double playerGlowRadius = 62;
 
 /// Small lights that are always on: x, y, radius.
 const List<List<double>> smallLights = [
-  [70, 150, 70],
+  [80, 190, 70],
   [470, 880, 60],
 ];
 
@@ -254,6 +258,10 @@ const double creeperSpeed = 165;
 
 /// After the light leaves it, it shivers for this long before it rushes.
 const double creeperTellTime = 0.4;
+
+/// The small lights that are always on only hold a Creeper for this long.
+/// Then it shivers and rushes through them, so none can park there for good.
+const double creeperSmallLightPatience = 3;
 
 /// The faint glow round the player is too weak to freeze a Creeper: only the
 /// torch beam and real lights do. Set true and a Creeper can never reach a
@@ -347,7 +355,7 @@ const int bossFirstNight = 5;
 const int bossEvery = 5;
 
 const double bossRadius = 46;
-const double bossHp = 230;
+const double bossHp = 290;
 
 /// Each return (night 10, 15, …) adds this share of the first hit points.
 const double bossHpPerReturn = 0.6;
@@ -359,7 +367,7 @@ const double bossAngryShare = 0.5;
 /// The entrance: it comes down from the top fence and cannot hurt or be hurt.
 const double bossEnterTime = 2.0;
 const double bossHomeX = worldWidth / 2;
-const double bossHomeY = 260;
+const double bossHomeY = 290;
 
 /// The warning circle where it lands is this much wider than the boss.
 const double bossLandMargin = 14;
@@ -377,14 +385,20 @@ const int bossFightEnemyCap = 6;
 const double bossCellShare = 0.2;
 const double bossCellDrop = 95;
 
-/// When it lands, every ordinary enemy runs for the fence: this fast, for
-/// this long, and then it is gone (no score, no units).
+/// When it lands, every ordinary enemy runs for the fence at this speed, and
+/// is gone once it is over the wall (no score, no units). The time is only a
+/// limit: long enough to cross the whole compound.
 const double bossScareSpeed = 430;
-const double bossScareTime = 0.7;
+const double bossScareTime = 2.4;
 
 /// It wanders inside this band of the upper compound (centre of the boss).
-const double bossZoneTop = 215;
+/// The top keeps its horns clear of its own health bar, even when it lifts
+/// off the ground for a slam.
+const double bossZoneTop = 270;
 const double bossZoneBottom = 430;
+
+/// It picks a new spot when it is this close to the one it was walking to.
+const double bossWanderArrive = 6;
 const double bossSpeed = 38;
 const double bossAngrySpeedFactor = 1.5;
 
@@ -431,6 +445,9 @@ const double bossSparkSpeed = 145;
 const double bossSparkLife = 6.5;
 const double bossSparkRadius = 7;
 
+/// Sparks start this share of the boss's radius out from its middle.
+const double bossSparkStartShare = 0.6;
+
 /// Summon: Shades over the fence.
 const double bossSummonWarn = 0.85;
 const int bossSummonCount = 1;
@@ -440,8 +457,20 @@ const int bossSummonMax = 3;
 /// Most summoned Shades alive at once.
 const int bossSummonMaxAlive = 4;
 
+/// A fight that drags makes it overheat: after this many seconds in the
+/// compound every hit on it does this much more damage for each further
+/// second, up to the limit. It glows red and smokes, so the player sees it.
+const double bossOverheatAfter = 25;
+const double bossOverheatPerSecond = 0.12;
+const double bossOverheatMax = 8;
+
 /// Look: the pool of light around the boss.
 const double bossLightRadius = 120;
+
+/// Look: being hit tints its outline for this long, and not again until this
+/// long after, so steady fire cannot make it strobe.
+const double bossHitTintTime = 0.12;
+const double bossHitTintGap = 0.45;
 
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -482,8 +511,9 @@ const double lampTouchRadius = 20;
 /// by a lamp is always being burned by it.
 const double lampLightRadius = 32;
 
-/// Look only: how wide the soft pool of light round a lamp is drawn.
-const double lampGlowRadius = 56;
+/// Look only: how wide the soft pool of light round a lamp is drawn. The
+/// pool fades towards its rim, so this is a little more than what it lights.
+const double lampGlowRadius = lampLightRadius * 1.25;
 
 /// Seconds between burns, and the damage of each.
 const double lampTick = 0.2;
@@ -604,29 +634,41 @@ const double generatorUseRadius = 44;
 const double generatorTime = 10;
 const double generatorRadius = 120;
 
-/// The last seconds blink as a warning.
+/// The last seconds dim and brighten as a warning: this many times a second.
 const double generatorWarnTime = 3;
+const double generatorWarnPulse = 2;
 
-/// Enemies touching the circle burn: damage per tick, and seconds per tick.
+/// Enemies are held this far outside the drawn circle, on top of their own
+/// size and the player's, so nothing can reach a player standing on the rim.
+const double generatorHoldMargin = 3;
+
+/// Enemies in its light burn: damage per tick, and seconds per tick.
 const double generatorBurnDamage = 1.0;
 const double generatorBurnTick = 0.5;
 
-/// How far outside the edge the burn reaches, and how far the light counts
-/// as light for enemies standing at the edge.
-const double generatorBurnReach = 4;
+/// How far past the drawn circle its light counts as light for enemies, and
+/// how much further than that (or than where an enemy is held) it burns.
 const double generatorLitReach = 40;
+const double generatorBurnReach = 4;
 
-/// How fast enemies inside are pushed out, and the shove they get when the
-/// generator starts. Both are multiplied by the enemy's knockback scale.
-const double generatorPushSpeed = 400;
+/// How fast anything inside is pushed out, whatever its weight, and the extra
+/// shove it gets when the generator starts (that one is multiplied by the
+/// enemy's knockback scale).
+const double generatorPushSpeed = 900;
 const double generatorStartKnockback = 420;
+
+/// When the fuel runs out the engine backfires: everything waiting within
+/// this distance of where it was held is thrown back this hard (times its
+/// knockback scale), so the light going out is not an instant hit.
+const double generatorStopKnockback = 300;
+const double generatorStopReach = 45;
 
 /// The noise brings one extra enemy over the fence this often.
 const double generatorSpawnInterval = 0.45;
 
 /// In its last seconds it sputters and calls no more of them, so the ones
 /// already on their way are all that is left when the light goes.
-const double generatorQuietTime = 4;
+const double generatorQuietTime = 5;
 
 
 // ════════════════════════════════════════════════════════════════════════════

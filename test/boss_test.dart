@@ -344,7 +344,9 @@ void main() {
       if (boss.state == BossRules.entering) {
         expect(boss.y, inInclusiveRange(b.hudHeight - b.bossRadius, b.bossHomeY));
       } else {
-        expect(boss.y, inInclusiveRange(b.hudHeight + b.bossRadius, b.worldHeight / 2));
+        // Low enough that its horns (88 above its middle, 30 more when it
+        // lifts for a slam) stay clear of its health bar, which ends at 148.
+        expect(boss.y, inInclusiveRange(148 + 88 + 30, b.worldHeight / 2));
       }
       expect(boss.kx, 0);
       expect(boss.ky, 0);
@@ -409,11 +411,28 @@ void main() {
     expect(runner.active, isTrue);
     expect(runner.hp, hp);
     final startD = (runner.x - boss.x).abs() + (runner.y - boss.y).abs();
-    run(sim, b.bossScareTime / 2, lookAway());
+    run(sim, 0.2, lookAway());
+    expect(runner.active, isTrue);
     expect((runner.x - boss.x).abs() + (runner.y - boss.y).abs(), greaterThan(startD), reason: 'away from the boss');
-    run(sim, b.bossScareTime, lookAway());
+    // Each one runs until it is over the wall. None pops out of sight while
+    // it is still inside the compound.
+    final lastX = {for (final e in fled) e: e.x}, lastY = {for (final e in fled) e: e.y};
+    for (var t = 0.0; t < b.bossScareTime; t += dt) {
+      sim.step(dt, lookAway());
+      for (final e in fled) {
+        if (e.active && e.flee > 0) {
+          lastX[e] = e.x;
+          lastY[e] = e.y;
+        }
+      }
+    }
     for (final e in fled) {
       expect(e.active && e.flee > 0, isFalse, reason: 'gone');
+      final x = lastX[e]!, y = lastY[e]!;
+      // One step short of where it vanished.
+      final slack = b.bossScareSpeed * dt * 2;
+      final outside = x < slack || x > b.worldWidth - slack || y < b.hudHeight + slack || y > b.worldHeight - slack;
+      expect(outside, isTrue, reason: 'it vanished at ($x, $y), inside the walls');
     }
     expect(sim.score, score, reason: 'no score for the ones that ran');
     expect(sim.units.any((u) => u.active), isFalse, reason: 'and no units');
@@ -527,6 +546,48 @@ void main() {
       if (sim.events.contains(SimEvent.bossSlam)) slammed = true;
     });
     expect(sim.hearts, b.playerHearts);
+  });
+
+  test('a fight that drags makes it overheat: hits do more and more', () {
+    final sim = bossFight(41);
+    finishEntrance(sim);
+    final rules = sim.bossRules;
+    final boss = rules.boss!;
+    expect(rules.overheat, 0);
+    expect(boss.damageScale, 1);
+    var hp = boss.hp;
+    sim.damage(boss, 2);
+    expect(hp - boss.hp, closeTo(2, 1e-9));
+
+    // Just before it starts, still nothing.
+    run(sim, b.bossOverheatAfter - 1.5, lookAway());
+    expect(rules.overheat, 0);
+    expect(boss.damageScale, 1);
+
+    run(sim, 6, lookAway());
+    expect(rules.overheat, greaterThan(0));
+    final early = boss.damageScale;
+    expect(early, greaterThan(1.2));
+    hp = boss.hp;
+    sim.damage(boss, 2);
+    expect(hp - boss.hp, closeTo(2 * early, 1e-9));
+
+    run(sim, 10, lookAway());
+    expect(boss.damageScale, greaterThan(early), reason: 'hotter still');
+
+    // It stops climbing at the limit, and never drops while the fight lasts.
+    run(sim, (b.bossOverheatMax - 1) / b.bossOverheatPerSecond, lookAway());
+    expect(boss.damageScale, b.bossOverheatMax);
+    expect(rules.overheat, 1);
+    expect(sim.phase, Phase.dark, reason: 'overheating alone never ends the fight');
+    expect(boss.hp, greaterThan(0));
+
+    // The next boss starts cold.
+    sim.debugSkipToNight(10);
+    sim.fillMeter();
+    sim.step(dt, SimInput());
+    expect(sim.bossRules.overheat, 0);
+    expect(sim.bossRules.boss!.damageScale, 1);
   });
 
   test('it sheds a battery cell each time it loses a share of its hit points', () {

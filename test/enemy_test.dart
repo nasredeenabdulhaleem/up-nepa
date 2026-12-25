@@ -27,6 +27,14 @@ GameSim quietSim(int seed, {int night = 1, bool invincible = true}) {
 
 int count(GameSim sim, EnemyKind kind) => sim.enemies.where((e) => e.active && e.kind == kind).length;
 
+/// Steps until [e] has left every small light.
+void runUntilOut(GameSim sim, Enemy e, SimInput input) {
+  for (var t = 0.0; t < 5 && sim.inSmallLight(e.x, e.y); t += dt) {
+    sim.step(dt, input);
+  }
+  expect(sim.inSmallLight(e.x, e.y), isFalse);
+}
+
 /// An enemy that bolts can neither kill nor push, so only its own rules move it.
 Enemy tough(Enemy e) => e
   ..hp = 1e9
@@ -222,6 +230,10 @@ void main() {
     // An enemy at the edge may walk one step in before it is pushed back out.
     const oneStep = 2.0;
 
+    // Where the generator holds a snake: too far out to touch a player who
+    // stands on the rim of the circle.
+    const hold = b.generatorRadius + b.snakeRadius + b.playerRadius + b.generatorHoldMargin;
+
     double fromGenerator(double x, double y) =>
         math.sqrt((x - b.genX) * (x - b.genX) + (y - b.genY) * (y - b.genY));
 
@@ -237,9 +249,9 @@ void main() {
       }
       expect(e.state, EnemyRules.snakeWarn);
       final line = sim.telegraphs.firstWhere((t) => t.active && t.line);
-      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep),
+      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(hold - oneStep),
           reason: 'the line ends at the edge of the light');
-      expect(fromGenerator(line.x2, line.y2), lessThan(b.generatorRadius + b.snakeRadius + 2));
+      expect(fromGenerator(line.x2, line.y2), lessThan(hold + 2));
       // Through the whole dash it never comes into the circle, and the
       // player standing in the light is not touched.
       var dashed = false;
@@ -247,7 +259,7 @@ void main() {
         sim.itemRules.generatorTime = b.generatorTime;
         sim.step(dt, input);
         if (e.state == EnemyRules.snakeDash) dashed = true;
-        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(hold - oneStep));
       }
       expect(dashed, isTrue);
       expect(sim.hearts, b.playerHearts, reason: 'the circle is safe');
@@ -277,10 +289,10 @@ void main() {
       expect(fromGenerator(line.x2, line.y2), lessThan(b.generatorRadius), reason: 'it was going to dash right through');
       sim.itemRules.startGenerator(sim);
       sim.step(dt, input);
-      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+      expect(fromGenerator(line.x2, line.y2), greaterThanOrEqualTo(hold - oneStep));
       for (var s = 0.0; s < 3; s += dt) {
         sim.step(dt, input);
-        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(hold - oneStep));
       }
       expect(sim.hearts, b.playerHearts);
     });
@@ -297,8 +309,32 @@ void main() {
       sim.itemRules.startGenerator(sim);
       for (var s = 0.0; s < 2; s += dt) {
         sim.step(dt, input);
-        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius - oneStep));
+        expect(fromGenerator(e.x, e.y), greaterThanOrEqualTo(hold - oneStep));
       }
+      expect(sim.hearts, b.playerHearts);
+    });
+  });
+
+  group('Wire Snake pushed aside', () {
+    test('a generator started on top of a sparking snake calls its dash off', () {
+      final sim = quietSim(36, night: 4, invincible: false);
+      sim.px = b.genX + 200;
+      sim.py = b.genY - 60;
+      final e = sim.enemyRules.spawnKind(sim, EnemyKind.wireSnake, x: b.genX + 60, y: b.genY - 30)!..hp = 1e9;
+      final input = SimInput()..aimAngle = up;
+      var t = 0.0;
+      while (e.state != EnemyRules.snakeWarn && t < 5) {
+        sim.step(dt, input);
+        t += dt;
+      }
+      expect(e.state, EnemyRules.snakeWarn);
+      expect(sim.telegraphs.any((t) => t.active && t.line), isTrue);
+      sim.itemRules.startGenerator(sim);
+      run(sim, 0.5, input);
+      expect(sim.telegraphs.any((t) => t.active && t.line), isFalse, reason: 'no line for a dash that will not come');
+      expect(e.state, isNot(EnemyRules.snakeDash));
+      final gx = e.x - b.genX, gy = e.y - b.genY;
+      expect(math.sqrt(gx * gx + gy * gy), greaterThanOrEqualTo(b.generatorRadius + b.snakeRadius + b.playerRadius));
       expect(sim.hearts, b.playerHearts);
     });
   });
@@ -327,6 +363,49 @@ void main() {
       expect(e.state, EnemyRules.creeperFrozen);
       expect(e.x, x);
       expect(e.y, y);
+    });
+
+    test('but only for a few seconds: then it shivers and rushes on', () {
+      final sim = quietSim(37, night: 3);
+      final l = b.smallLights.first;
+      sim.px = 400;
+      sim.py = 800;
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: l[0] + 10, y: l[1] + 10)!);
+      final x = e.x, y = e.y;
+      final input = SimInput()..aimAngle = down;
+      run(sim, b.creeperSmallLightPatience - 0.2, input);
+      expect(e.state, EnemyRules.creeperFrozen);
+      // The warning first, as always.
+      run(sim, 0.3, input);
+      expect(e.state, EnemyRules.creeperTell);
+      expect(e.x, x);
+      expect(e.y, y);
+      run(sim, b.creeperTellTime, input);
+      expect(e.state, EnemyRules.creeperRush);
+      expect(sim.inSmallLight(e.x, e.y), isTrue, reason: 'it runs through the light, not round it');
+      expect((e.x - x).abs() + (e.y - y).abs(), greaterThan(10));
+      // Out of that light, its patience is back for the next one.
+      runUntilOut(sim, e, input);
+      sim.step(dt, input);
+      expect(e.wobble, 0);
+    });
+
+    test('the torch holds a Creeper in a small light for as long as it shines', () {
+      final sim = quietSim(38, night: 3);
+      final l = b.smallLights.first;
+      sim.px = l[0] + 150;
+      sim.py = l[1] + 10;
+      final e = tough(sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: l[0] + 10, y: l[1] + 10)!);
+      run(sim, b.creeperSmallLightPatience * 3, SimInput()..aimAngle = math.pi);
+      expect(e.state, EnemyRules.creeperFrozen);
+    });
+
+    test('no small light reaches under the HUD or the strip of words below it', () {
+      for (final l in b.smallLights) {
+        expect(l[1] - l[2], greaterThanOrEqualTo(b.hudHeight + 30));
+        expect(l[0] - l[2], greaterThanOrEqualTo(0));
+        expect(l[0] + l[2], lessThanOrEqualTo(b.worldWidth));
+      }
     });
   });
 

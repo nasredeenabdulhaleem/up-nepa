@@ -283,27 +283,134 @@ void main() {
         if (!e.active) killed = true;
         if (killed) break;
       }
-      expect(closest, greaterThan(b.generatorRadius), reason: 'its body stays outside the circle');
-      expect(closest, lessThan(b.generatorRadius + e.radius + 10), reason: 'it did reach the edge');
+      final hold = sim.itemRules.holdDistance(e);
+      expect(hold, greaterThanOrEqualTo(b.generatorRadius + e.radius + b.playerRadius),
+          reason: 'it is held too far out to touch a player on the rim');
+      expect(closest, greaterThan(hold - 2), reason: 'it never gets nearer than that');
+      expect(closest, lessThan(hold + 10), reason: 'it did reach the edge');
       expect(killed || e.hp < hp, isTrue);
       expect(killed, isTrue);
       expect(sim.units.any((u) => u.active), isTrue, reason: 'burned enemies drop units as usual');
     });
 
-    test('an enemy that cannot be pushed walks in, but still burns', () {
-      final sim = newSim(17);
+    test('heavy enemies and ones that cannot be pushed are moved out just as fast', () {
+      final sim = newSim(17)..debugSkipToNight(4);
+      sim.invincible = false;
+      sim.enemyRules.spawnRate = 0;
       sim.stats.boltDamage = 0;
-      putPlayerOnGenerator(sim);
+      // The player on the rim, with a crowd already on top of them.
+      sim.px = b.genX + b.generatorRadius * 0.7071;
+      sim.py = b.genY - b.generatorRadius * 0.7071;
+      final crowd = <Enemy>[
+        sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: sim.px - 50, y: sim.py + 50)!..hp = 1000,
+        sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px - 60, y: sim.py + 20)!..hp = 1000,
+        sim.spawnShade()!
+          ..x = b.genX + 10
+          ..y = b.genY - 10
+          ..hp = 1000
+          ..knockbackScale = 0,
+      ];
       sim.itemRules.startGenerator(sim);
-      final e = sim.spawnShade()!
-        ..x = b.genX + 200
-        ..y = b.genY
-        ..hp = 1000
-        ..touchHurts = false
+      run(sim, 0.35);
+      for (final e in crowd) {
+        expect(distToGen(e.x, e.y), greaterThanOrEqualTo(sim.itemRules.holdDistance(e) - 3), reason: '${e.kind} is out');
+        expect(e.hp, lessThan(1000), reason: 'and burning');
+      }
+      expect(sim.hearts, b.playerHearts, reason: 'nobody was touched on the way');
+    });
+
+    test('nothing at all can hurt a player inside the drawn circle', () {
+      final sim = newSim(24)..debugSkipToNight(4);
+      sim.invincible = false;
+      sim.enemyRules.spawnRate = 0;
+      sim.stats.boltDamage = 0;
+      sim.px = b.genX + b.generatorRadius - 1;
+      sim.py = b.genY;
+      sim.itemRules.startGenerator(sim);
+      expect(sim.sheltered, isTrue);
+      // Something too heavy for the generator to move (only the boss is),
+      // standing right on the player.
+      final heavy = sim.spawn(EnemyKind.boss, sim.px, sim.py, ignoreCap: true)!
+        ..radius = b.bossRadius
+        ..hp = 1e9
         ..knockbackScale = 0;
-      run(sim, 5);
-      expect(distToGen(e.x, e.y), lessThan(b.generatorRadius / 2));
-      expect(e.hp, lessThan(1000));
+      // A spark that flies along the outside of the rim, close enough to
+      // touch someone standing just inside it.
+      sim.addSpark(sim.px + b.sparkRadius + 2, sim.py - 60, 0, 120);
+      run(sim, 1.5);
+      expect(heavy.x, sim.px, reason: 'it was not moved');
+      expect(sim.hurtPlayer(), isFalse);
+      expect(sim.hearts, b.playerHearts);
+      // One step outside the circle and all of it counts again.
+      sim.px = b.genX + b.generatorRadius + 2;
+      expect(sim.sheltered, isFalse);
+      sim.step(dt, SimInput());
+      expect(sim.hearts, b.playerHearts - 1);
+    });
+
+    test('standing on the rim through a whole run on night 4, with a crowd: no hits', () {
+      var called = 0;
+      for (var seed = 0; seed < 12; seed++) {
+        final sim = GameSim(seed: 400 + seed)..startRun();
+        sim.debugSkipToNight(4);
+        sim.stats.boltDamage = 0;
+        // On the drawn edge itself, at a different place on it each time.
+        final a = -math.pi / 2 + (math.pi / 2) * seed / 11;
+        sim.px = b.genX + math.cos(a) * (b.generatorRadius - 0.01);
+        sim.py = b.genY + math.sin(a) * (b.generatorRadius - 0.01);
+        // A crowd of every kind, inside the circle and just outside it.
+        final kinds = [EnemyKind.bigShade, EnemyKind.creeper, EnemyKind.wireSnake, EnemyKind.shade, EnemyKind.smallShade];
+        for (var i = 0; i < 10; i++) {
+          final ea = a + (i - 4.5) * 0.35, ed = b.generatorRadius + (i.isEven ? -30.0 : 45.0);
+          sim.enemyRules.spawnKind(sim, kinds[i % kinds.length],
+              x: b.genX + math.cos(ea) * ed, y: b.genY + math.sin(ea) * ed, ignoreCap: true);
+        }
+        sim.enemyRules.spawnSwarm(sim, x: sim.px + 40, y: sim.py - 40, ignoreCap: true);
+        sim.itemRules.startGenerator(sim);
+        var stopped = false;
+        while (!stopped) {
+          sim.step(dt, SimInput());
+          stopped = sim.events.contains(SimEvent.generatorOff);
+          expect(sim.events, isNot(contains(SimEvent.playerHit)), reason: 'seed $seed');
+          expect(sim.events, isNot(contains(SimEvent.hitBlocked)), reason: 'seed $seed');
+        }
+        called += sim.enemies.where((e) => e.active).length;
+        expect(sim.hearts, b.playerHearts);
+        expect(sim.phase, Phase.dark);
+      }
+      expect(called, greaterThan(12), reason: 'there really was a crowd at the edge');
+    });
+
+    test('when the fuel runs out, whatever waits at the edge is thrown back', () {
+      final sim = newSim(25)..debugSkipToNight(3);
+      sim.invincible = false;
+      sim.enemyRules.spawnRate = 0;
+      sim.stats.boltDamage = 0;
+      sim.px = b.genX + b.generatorRadius - 2;
+      sim.py = b.genY;
+      sim.itemRules.startGenerator(sim);
+      runUntilGenerator(sim, 0.5);
+      final e = sim.spawnShade()!
+        ..x = b.genX + b.generatorRadius + 40
+        ..y = b.genY
+        ..hp = 1000;
+      runUntilGenerator(sim, 0);
+      expect(sim.itemRules.generatorOn, isFalse);
+      run(sim, 0.25);
+      expect(sim.hearts, b.playerHearts, reason: 'the light going out is not an instant hit');
+      expect(e.x - sim.px, greaterThan(e.radius + b.playerRadius + 15));
+    });
+
+    test('the noise calls nobody while a boss is in the compound', () {
+      final sim = newSim(26)..debugSkipToNight(b.bossFirstNight);
+      sim.stats.boltDamage = 0;
+      sim.fillMeter();
+      run(sim, b.bossEnterTime + 0.5);
+      expect(sim.bossRules.fightOn, isTrue);
+      final before = sim.enemies.where((e) => e.active && e.kind == EnemyKind.smallShade).length;
+      sim.itemRules.startGenerator(sim);
+      runUntilGenerator(sim, b.generatorQuietTime);
+      expect(sim.enemies.where((e) => e.active && e.kind == EnemyKind.smallShade).length, before);
     });
 
     test('sparks fizzle out in the circle', () {

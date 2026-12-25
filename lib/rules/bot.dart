@@ -1,6 +1,11 @@
-/// The automatic test player. It plays many runs quickly, to catch games
+/// The automatic test players. They play many runs quickly, to catch games
 /// that are impossible or endless and to measure the balance.
 ///
+/// There are two. [Bot] is the careful one described below. [NovicePlayer],
+/// further down, is a clumsy first-timer, used to check that the early nights
+/// are kind to someone who has never played.
+///
+/// [Bot]:
 /// It plays like a careful one-thumb player: the torch aims itself, and the
 /// bot only chooses where to walk. A few times a second it tries a ring of
 /// directions, looks a short way ahead along each, and takes the one that is
@@ -319,7 +324,7 @@ class Bot {
       final weight = 1.5 - h / _lookSteps;
 
       // Nothing can touch a player who stands in the generator's light.
-      final lit = _genLeft > t && _inCircle(x, y, b.playerRadius);
+      final lit = _genLeft > t && _inCircle(x, y, 0);
 
       // Enemies chase.
       for (var i = 0; i < _en; i++) {
@@ -627,6 +632,101 @@ class Bot {
   }
 }
 
+// ── The clumsy one ──────────────────────────────────────────────────────────
+/// How long the novice stands and looks before it first moves.
+const double noviceIdleTime = 5;
+
+/// It changes its mind after between this many seconds and this many more.
+const double _noviceHoldMin = 0.4, _noviceHoldExtra = 0.9;
+
+/// Each time, the chance that it walks to a unit it can see, and the chance
+/// that it just stands. The rest of the time it wanders off at random.
+const double _noviceToUnit = 0.5, _noviceStand = 0.2;
+
+/// It only notices units this close.
+const double _noviceSeesUnit = 300;
+
+/// It takes a card (any card) this long after they appear.
+const double _noviceReadTime = 2;
+
+/// A player who has never played and reads nothing. It stands still for the
+/// first seconds, then drifts: towards a unit it can see, or at random, or
+/// not at all. It never dodges a warning, never fetches a cell or fuel, and
+/// takes a random card (Suya when hurt).
+///
+/// Its one reflex: when something is within [flee] of touching it, it walks
+/// straight away from that thing. With [flee] at 0 it has none (a beginner).
+///
+/// Its dice are its own, seeded, so it does not disturb the game's.
+class NovicePlayer {
+  NovicePlayer(int seed, {this.flee = 70}) : _rng = math.Random(seed * 104729 + 3);
+
+  final double flee;
+  final math.Random _rng;
+  double _clock = 0, _until = 0, _mx = 0, _my = 0;
+
+  /// Fills [input] with what it does during the next [dt] seconds.
+  void think(GameSim sim, SimInput input, double dt) {
+    final t = _clock;
+    _clock += dt;
+    input
+      ..moveX = 0
+      ..moveY = 0
+      ..aimAngle = null
+      ..pick = null;
+    if (sim.choosing && sim.phaseTime >= b.upgradeCardDelay + _noviceReadTime) {
+      final suya = sim.offer.indexOf(Upgrade.suya);
+      input.pick = sim.hearts < b.playerHearts && suya >= 0 ? suya : _rng.nextInt(sim.offer.length);
+    }
+    if (t < noviceIdleTime) return;
+    if (t >= _until) {
+      _until = t + _noviceHoldMin + _rng.nextDouble() * _noviceHoldExtra;
+      final roll = _rng.nextDouble();
+      _mx = _my = 0;
+      if (roll < _noviceToUnit) {
+        var best = _noviceSeesUnit;
+        for (final u in sim.units) {
+          if (!u.active) continue;
+          final dx = u.x - sim.px, dy = u.y - sim.py;
+          final d = math.sqrt(dx * dx + dy * dy);
+          if (d < best) {
+            best = d;
+            _mx = dx / math.max(1, d);
+            _my = dy / math.max(1, d);
+          }
+        }
+      }
+      if ((roll < _noviceToUnit && _mx == 0 && _my == 0) || (roll >= _noviceToUnit && roll < 1 - _noviceStand)) {
+        final a = _rng.nextDouble() * 2 * math.pi;
+        _mx = math.cos(a);
+        _my = math.sin(a);
+      }
+    }
+    input
+      ..moveX = _mx
+      ..moveY = _my;
+    if (flee <= 0 || sim.phase != Phase.dark) return;
+    Enemy? near;
+    var best = flee;
+    for (final e in sim.enemies) {
+      if (!e.active || e.flee > 0) continue;
+      final dx = e.x - sim.px, dy = e.y - sim.py;
+      final gap = math.sqrt(dx * dx + dy * dy) - e.radius - b.playerRadius;
+      if (gap < best) {
+        best = gap;
+        near = e;
+      }
+    }
+    if (near != null) {
+      final dx = sim.px - near.x, dy = sim.py - near.y;
+      final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
+      input
+        ..moveX = dx / d
+        ..moveY = dy / d;
+    }
+  }
+}
+
 final Bot _sharedBot = Bot();
 
 /// Fills [input] with what the test player wants to do. Used by the game's
@@ -644,8 +744,32 @@ BotResult playBotRun(
   int stopAfterNight = 1 << 30,
   void Function(GameSim sim)? eachStep,
 }) {
-  final sim = GameSim(seed: seed)..startRun();
   final bot = Bot(useGenerator: useGenerator, collectCells: collectCells, readTime: readTime);
+  return _playRun(seed, bot.think, limitSeconds, dt, stopAfterNight, eachStep);
+}
+
+/// Play one whole run with the clumsy [NovicePlayer] and say how it went.
+/// [flee] 0 makes it the beginner with no reflexes at all.
+BotResult playNoviceRun(
+  int seed, {
+  double flee = 70,
+  double limitSeconds = 900,
+  double dt = 1 / 60,
+  int stopAfterNight = 1 << 30,
+}) {
+  final novice = NovicePlayer(seed, flee: flee);
+  return _playRun(seed, (sim, input) => novice.think(sim, input, dt), limitSeconds, dt, stopAfterNight, null);
+}
+
+BotResult _playRun(
+  int seed,
+  void Function(GameSim sim, SimInput input) think,
+  double limitSeconds,
+  double dt,
+  int stopAfterNight,
+  void Function(GameSim sim)? eachStep,
+) {
+  final sim = GameSim(seed: seed)..startRun();
   final input = SimInput();
   final hearts = <int>[0];
   final battery = <double>[];
@@ -653,7 +777,7 @@ BotResult playBotRun(
   var t = 0.0, bossAt = -1.0, killAt = -1.0, nightStart = 0.0;
   var met = false, beat = false, heartsAtBoss = 0, lostToBoss = 0, starts = 0;
   while (sim.phase != Phase.gameOver && t < limitSeconds && sim.night <= stopAfterNight) {
-    bot.think(sim, input);
+    think(sim, input);
     sim.step(dt, input);
     t += dt;
     eachStep?.call(sim);

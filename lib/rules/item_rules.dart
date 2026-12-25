@@ -130,6 +130,19 @@ class ItemRules extends RulesModule {
     return dx * dx + dy * dy <= r * r;
   }
 
+  /// Nothing can hurt a player who stands inside the running generator's
+  /// circle: the drawn edge is the edge of the safe place.
+  @override
+  bool shelters(GameSim s) {
+    if (!generatorOn) return false;
+    final dx = s.px - b.genX, dy = s.py - b.genY;
+    return dx * dx + dy * dy <= b.generatorRadius * b.generatorRadius;
+  }
+
+  /// How far from the generator the middle of [e] is held while it runs: far
+  /// enough that it cannot touch a player standing on the rim.
+  double holdDistance(Enemy e) => b.generatorRadius + e.radius + b.playerRadius + b.generatorHoldMargin;
+
   /// Put a battery cell on the ground. Returns null when enough lie there
   /// already.
   Pickup? dropBattery(GameSim s, double x, double y) {
@@ -208,12 +221,13 @@ class ItemRules extends RulesModule {
     generatorTime = b.generatorTime;
     _spawnTimer = b.generatorSpawnInterval;
     _burnTimer = 0;
-    // Shove everything that is already inside the circle out of it.
+    // Everything already inside gets a shove on its way out. Heavy things
+    // feel it less, but [_runGenerator] moves them all out just as fast.
     for (final e in s.enemies) {
-      if (!e.active) continue;
+      if (!e.active || e.flee > 0 || e.kind == EnemyKind.boss) continue;
       var dx = e.x - b.genX, dy = e.y - b.genY;
       final d = math.sqrt(dx * dx + dy * dy);
-      if (d >= b.generatorRadius + e.radius) continue;
+      if (d >= holdDistance(e)) continue;
       if (d < 0.001) {
         dx = 1;
         dy = -1;
@@ -232,17 +246,34 @@ class ItemRules extends RulesModule {
     s.events.add(SimEvent.generatorOff);
   }
 
+  /// The last cough of the engine throws back whatever was waiting at the
+  /// edge of the light.
+  void _backfire(GameSim s) {
+    for (final e in s.enemies) {
+      if (!e.active || e.flee > 0 || e.kind == EnemyKind.boss) continue;
+      final dx = e.x - b.genX, dy = e.y - b.genY;
+      final d = math.sqrt(dx * dx + dy * dy);
+      if (d < 0.001 || d > holdDistance(e) + b.generatorStopReach) continue;
+      for (final m in s.modules) {
+        m.enemyShoved(s, e);
+      }
+      e.kx = dx / d * b.generatorStopKnockback * e.knockbackScale;
+      e.ky = dy / d * b.generatorStopKnockback * e.knockbackScale;
+    }
+  }
+
   void _runGenerator(GameSim s, double dt) {
     generatorTime -= dt;
     if (generatorTime <= 0) {
+      _backfire(s);
       _stopGenerator(s);
       return;
     }
 
     // The noise brings more of them over the fence, until it starts to
-    // sputter.
+    // sputter. Not during a boss fight: that is the boss's to fill.
     _spawnTimer -= dt;
-    if (_spawnTimer <= 0 && generatorTime > b.generatorQuietTime) {
+    if (_spawnTimer <= 0 && generatorTime > b.generatorQuietTime && !s.bossRules.fightOn) {
       _spawnTimer = b.generatorSpawnInterval;
       // Small, quick ones: they reach the light while it is still on, and
       // burn at its edge.
@@ -254,20 +285,28 @@ class ItemRules extends RulesModule {
     if (burn) _burnTimer = b.generatorBurnTick;
 
     for (final e in s.enemies) {
-      if (!e.active) continue;
+      if (!e.active || e.flee > 0) continue;
       var dx = e.x - b.genX, dy = e.y - b.genY;
       var d = math.sqrt(dx * dx + dy * dy);
-      // The whole body is kept out, not just the middle of it.
-      final edge = b.generatorRadius + e.radius;
-      if (d >= edge + b.generatorBurnReach) continue;
+      // Held far enough out that it cannot reach a player on the rim.
+      final edge = holdDistance(e);
+      // Whatever its light reaches burns, so a Creeper frozen at the edge of
+      // it is always being hurt, and so does anything held at the edge.
+      final burnAt = math.max(edge, b.generatorRadius + b.generatorLitReach) + b.generatorBurnReach;
+      if (d >= burnAt) continue;
       if (d < 0.001) {
         dx = 0.7071;
         dy = -0.7071;
         d = 1;
       }
       final nx = dx / d, ny = dy / d;
-      if (d < edge && e.knockbackScale > 0) {
-        final push = math.min(edge - d, b.generatorPushSpeed * e.knockbackScale * dt);
+      // The boss is the one thing too heavy to move. It burns instead, and
+      // like everything else it cannot hurt anyone inside the circle.
+      if (d < edge && e.kind != EnemyKind.boss) {
+        for (final m in s.modules) {
+          m.enemyShoved(s, e);
+        }
+        final push = math.min(edge - d, b.generatorPushSpeed * dt);
         e.x += nx * push;
         e.y += ny * push;
         // Knockback must not carry it back in.

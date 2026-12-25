@@ -49,7 +49,7 @@ class UpgradeRules extends RulesModule {
   static const List<List<String>> _blurbs = [
     ['Wider, longer beam', 'Even wider, even longer', 'Lights up half the compound'],
     ['Stronger bolts, slower drain', 'Even stronger, even slower drain', 'Strongest bolts, slowest drain'],
-    ['A lamp circles you and burns them', 'A second lamp joins the circle', 'Three lamps. Nothing gets close'],
+    ['A lamp circles you and burns them', 'A second lamp joins the circle', 'Three lamps circle and burn'],
     ['Smoke ring hurts anything close', 'Wider ring, stronger smoke', 'Widest ring, strongest smoke'],
     ['A slipper flies out and hunts', 'Now she throws the pair', 'The pair, thrown much faster'],
     ['Blocks one hit each night', 'Blocks two hits each night', 'Blocks three hits each night'],

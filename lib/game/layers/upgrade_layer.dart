@@ -2,12 +2,12 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/painting.dart' show FontWeight, TextStyle;
 
 import '../../rules/sim.dart';
 import '../../rules/upgrade_rules.dart';
 import '../balance.dart' as b;
+import '../platform.dart';
 import '../sim_view.dart';
 import 'view_layer.dart';
 
@@ -83,9 +83,7 @@ class UpgradeLayer extends ViewLayer {
   static const Rect _unitRect = Rect.fromLTRB(-1, -1, 1, 1);
 
   /// Keys 1 to 3 are shown on the cards where there is a keyboard.
-  static final bool _showKeys = defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
+  static bool get _showKeys => onComputer;
 
   /// View time when the last pick was first seen, for the pop.
   double _pickSeenAt = -1;

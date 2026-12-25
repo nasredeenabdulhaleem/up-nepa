@@ -36,7 +36,7 @@ Phase 4 added everything below.
 |---|---|
 | Shade | Walks at you. Later nights bring more, and faster |
 | Mosquitoes | A fast swarm of tiny ones. Weak alone, a problem together |
-| Creeper | Stands still while it is in light, rushes when it is in the dark |
+| Creeper | Stands still while the torch, a lamp or the generator lights it, rushes when it is in the dark. The small compound lights only hold it for 3 seconds |
 | Big Shade | Slow and tough. Splits into 2 or 3 small Shades when it dies |
 | Wire Snake | Stops, shows a red line, then dashes along it |
 
@@ -55,9 +55,9 @@ Phase 4 added everything below.
 
 **Battery.** The torch runs down in the dark and goes flat in about 44 seconds. A flat torch still works, but the beam is half as long and dim. Killed enemies sometimes drop a cell, more often the lower the battery is. A cell gives back 35%, and UP NEPA! gives back 15%.
 
-**Generator.** From night 2 a can of fuel appears. Carry it to the generator in the corner and it runs for 10 seconds: nothing can come into its circle, and anything already inside is burned and pushed out. The noise calls extra small Shades.
+**Generator.** From night 2 a can of fuel appears. Carry it to the generator in the corner and it runs for 10 seconds. Nothing can hurt you while you stand inside its circle, right up to the drawn edge: everything else is pushed out and held too far away to reach you, and whatever its light touches burns. The noise calls extra small Shades for the first 5 seconds.
 
-**Boss.** Night 5 ends with The Transformer. It slams the ground, throws rings of sparks and calls Shades. UP NEPA! waits until it falls.
+**Boss.** Night 5 ends with The Transformer. It slams the ground, throws rings of sparks and calls Shades. UP NEPA! waits until it falls. If the fight drags past 25 seconds it starts to overheat: it turns red, smokes, and every hit does more and more damage.
 
 **Overtime.** After the first boss the nights keep coming and keep getting harder. The top of the screen says OVERTIME.
 
@@ -89,13 +89,19 @@ Every balance number lives in [lib/game/balance.dart](lib/game/balance.dart). Ch
 | [lib/rules/boss_rules.dart](lib/rules/boss_rules.dart) | The Transformer |
 | [lib/rules/upgrade_rules.dart](lib/rules/upgrade_rules.dart) | The upgrade cards and what each upgrade does |
 | [lib/rules/item_rules.dart](lib/rules/item_rules.dart) | Battery, cells, fuel and the generator |
-| [lib/rules/bot.dart](lib/rules/bot.dart) | The automatic test player |
+| [lib/rules/bot.dart](lib/rules/bot.dart) | The two automatic test players: a careful one and a clumsy novice |
 | [lib/game/up_nepa_game.dart](lib/game/up_nepa_game.dart) | Game loop, controls, pause, screen shake |
+| [lib/game/platform.dart](lib/game/platform.dart) | Tells a computer from a phone, for the words on screen only |
 | [lib/game/sim_view.dart](lib/game/sim_view.dart) | Drawing of the compound, player, darkness and HUD |
 | [lib/game/layers/](lib/game/layers) | Drawing for enemies, the boss, upgrades, items and the debug display, one file each |
-| [test/](test) | Tests for each rules file, the debug display and controls, plus 200 bot runs in [test/sim_test.dart](test/sim_test.dart) |
+| [test/](test) | Tests for each rules file, the debug display and controls, plus several hundred runs by the test players in [test/sim_test.dart](test/sim_test.dart) |
 
-The test player prints its result in every `flutter test` run. On the phase 4 build, over 200 runs, it reaches night 6 on average (best: night 9) in runs of just under four minutes, and no run is endless. It never dies on night 1. It meets the boss in 3 runs out of 4 and beats it in 63% of all runs, about 3 minutes 20 seconds in, after a 32 second fight. It dodges, collects cells, uses the generator and waits 3 seconds to read the cards, so it plays like a careful person, not an expert.
+The test players print their results in every `flutter test` run. Numbers below are from the phase 4 build.
+
+- **The careful player** dodges, collects cells, uses the generator and waits 3 seconds to read the cards, so it plays like a careful person, not an expert. Over 200 runs it reaches night 6.3 on average (best: night 9) in runs of about 4 minutes 15 seconds, and no run is endless. It never dies on night 1 or 2. It meets the boss in 7 runs out of 8 and beats it in 82% of all runs, about 3 minutes 35 seconds in, after a 35 second fight.
+- **The clumsy novice** drifts about, never dodges a warning, never fetches a cell or fuel and picks cards at random. Its one reflex is to back away from whatever is about to touch it. Over 150 runs it loses 0.00, 0.02 and 0.58 hearts on nights 1, 2 and 3, and 91% of its runs see night 4. It does not beat the boss.
+- **The generator** is checked by playing the same 150 runs with and without fetching fuel. Fetching it does not cost runs (83% beat the boss with it, 79% without; over 1,000 runs the two are level at 79% and 80%) and shortens nights 2 to 4 from 32 to 29 seconds.
+- **Boss fight length** by upgrades, measured from full hearts: about 60 seconds with none, 43 with one damage upgrade among four, 26 with Fresh Batteries three times and Slippers.
 
 ## Android signing
 
@@ -140,14 +146,21 @@ Recorded here so they can be questioned later.
 - **The rules run at a fixed 120 steps per second**, separate from the frame rate, so the game plays the same on a 60 Hz phone and a 144 Hz monitor.
 - **Two-thumb aim is by order, not by side of the screen**: the first finger down moves, a second finger aims. It works the same for left-handed players.
 - **The boss arrives when the night 5 meter fills**, and UP NEPA! is held back until it falls. It returns every 5 nights, stronger each time.
-- **When the boss lands, ordinary enemies run away** and give nothing. No new ones spawn during the fight except the Shades the boss calls. Without this the fight could not be won with a basic torch.
+- **When the boss lands, ordinary enemies run away** over the wall and give nothing. No new ones spawn during the fight except the Shades the boss calls: the generator's noise calls nobody while the boss is here. Without this the fight could not be won with a basic torch.
+- **The boss overheats.** It has 290 hit points. From 25 seconds after it lands, every hit does 12% more damage for each further second, up to 8 times. This keeps the fight between about 25 and 60 seconds whatever upgrades were picked. Overheating alone never ends the fight: the player still has to hit it.
+- **The boss stays below its own health bar.** It wanders between y 270 and 430, and the bar only appears once the boss has come down past it.
 - **Auto-aim prefers the boss**, unless another enemy is within 150 of the player.
 - **The boss drops a battery cell each time it loses a fifth of its health**, so a long fight does not end with a flat torch.
-- **The glow around the player does not freeze Creepers.** The beam, lamps, the generator and the small compound lights do. Otherwise a Creeper could never reach you.
+- **The glow around the player does not freeze Creepers.** The beam, lamps and the generator do. Otherwise a Creeper could never reach you.
+- **The two small compound lights hold a Creeper for 3 seconds only.** Then it shivers and rushes through, so Creepers cannot park in them for the whole night.
 - **A lamp lights no further than it burns**, so a Creeper frozen by a lamp is always being hurt by it.
 - **A Big Shade splits** into 2 or 3 small Shades when it dies.
 - **A Wire Snake's dash is fixed once the warning line shows.** It does not follow you, so stepping off the line always works.
-- **The generator circle is safe.** Snake dashes and their warning lines stop at its edge, and boss slams never land on it. It runs 10 seconds, warns for the last 3, and the next fuel can appears 30 seconds after it stops. Its noise calls small Shades, but not in the last 4 seconds, so you are not swamped when it cuts out.
+- **The generator circle is safe, all the way to its drawn edge.** While it runs, a player whose centre is inside the circle cannot lose a heart to anything. Enemies are held their own size plus the player's size outside it, heavy ones are moved out as fast as light ones, snake dashes and their warning lines stop short of it, sparks die in it and boss slams never land on it. Everything its light reaches burns.
+- **The generator runs 10 seconds and dims slowly for the last 3** as a warning. Its noise calls small Shades for the first 5 seconds only. When the fuel runs out it backfires and throws back whatever was waiting at the edge, so the light going out is not an instant hit. The next fuel can appears 30 seconds after it stops.
+- **A hit throws every nearby enemy clear of the player**, heavy ones too, so the 1.3 seconds of safety are a real escape. The boss is not moved.
+- **Shades take 3 bolts on nights 1 and 2, 4 on nights 3 and 4, and 5 on night 5** with a plain torch. Spawning starts slow (one every 1.2 seconds) and reaches the old night 5 pace on night 5. This is what keeps the first nights kind to a new player.
+- **Words on screen say "click" and name keys on a computer, "tap" on a phone.** Every control works on both.
 - **Carrying fuel is free.** It does not slow you or stop the torch.
 - **Battery: 44 seconds from full to flat** in the dark, and it does not drain in the light. Flat means half beam length, not no torch. Cell drop chance rises from 1% on a full battery to 11% on a flat one.
 - **Suya can be picked three times in a run**, like every other upgrade. If nothing is left to offer, the bright time just ends.

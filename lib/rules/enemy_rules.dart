@@ -302,20 +302,32 @@ class EnemyRules extends RulesModule {
     e.y += (ny * e.speed + nx * side) * dt;
   }
 
-  /// Is this Creeper in light strong enough to freeze it?
-  bool creeperInLight(GameSim s, Enemy e) {
+  /// Is this Creeper in light that holds it for as long as it shines: the
+  /// torch beam, a lamp or the generator?
+  bool creeperInStrongLight(GameSim s, Enemy e) {
     if (!e.lit) return false;
-    if (b.creeperGlowFreezes) return true;
     if (s.inBeam(e.x, e.y, e.radius)) return true;
     for (final m in s.modules) {
       if (m.isLit(s, e.x, e.y)) return true;
     }
-    // Lit, but only by the glow round the player.
+    if (!b.creeperGlowFreezes) return false;
     final dx = e.x - s.px, dy = e.y - s.py;
-    return dx * dx + dy * dy > b.playerGlowRadius * b.playerGlowRadius;
+    return dx * dx + dy * dy <= b.playerGlowRadius * b.playerGlowRadius;
   }
 
+  /// Is this Creeper in light that freezes it right now? The small lights
+  /// that are always on only hold it for a few seconds.
+  bool creeperInLight(GameSim s, Enemy e) =>
+      creeperInStrongLight(s, e) || (s.inSmallLight(e.x, e.y) && e.wobble < b.creeperSmallLightPatience);
+
   void _creeper(GameSim s, Enemy e, double dt) {
+    // [Enemy.wobble] counts how long a small light alone has held it. Once
+    // its patience is gone it stays gone until it is out of that light.
+    if (!s.inSmallLight(e.x, e.y)) {
+      e.wobble = 0;
+    } else if (!creeperInStrongLight(s, e)) {
+      e.wobble += dt;
+    }
     if (creeperInLight(s, e)) {
       e.state = creeperFrozen;
       return;
@@ -339,7 +351,8 @@ class EnemyRules extends RulesModule {
   double _reachToGenerator(GameSim s, double x, double y, double vx, double vy) {
     if (!s.itemRules.generatorOn) return double.infinity;
     final ox = x - b.genX, oy = y - b.genY;
-    final r = b.generatorRadius + b.snakeRadius;
+    // The same distance the generator holds a snake at.
+    final r = b.generatorRadius + b.snakeRadius + b.playerRadius + b.generatorHoldMargin;
     final along = ox * vx + oy * vy;
     final c = ox * ox + oy * oy - r * r;
     // Already touching it: no dash at all.
@@ -446,6 +459,15 @@ class EnemyRules extends RulesModule {
         e.timer -= dt;
         if (e.timer <= 0) e.state = snakeApproach;
     }
+  }
+
+  /// A Wire Snake that is moved while it sparks or dashes gives the dash up:
+  /// its line on the ground would no longer be true.
+  @override
+  void enemyShoved(GameSim s, Enemy e) {
+    if (e.kind != EnemyKind.wireSnake || (e.state != snakeWarn && e.state != snakeDash)) return;
+    if (e.state == snakeWarn) _snakeLine(s, e)?.active = false;
+    _snakeRest(e);
   }
 
   // ── Deaths ────────────────────────────────────────────────────────────────

@@ -148,19 +148,22 @@ class ItemLayer extends ViewLayer {
     canvas.restore();
   }
 
-  /// True while the generator's light should show (it flickers at the end).
-  bool _genLight(SimView v, ItemRules it) =>
-      it.generatorOn && !(it.generatorEnding && (v.time * 7).floor().isOdd);
+  /// How bright the generator's light is, from 0 to 1. In its last seconds
+  /// it dims and comes back, slowly and smoothly: a warning, never a blink.
+  double _genGlow(ItemRules it) {
+    if (!it.generatorEnding) return 1;
+    final turns = (b.generatorWarnTime - it.generatorTime) * b.generatorWarnPulse;
+    return 0.5 + 0.5 * math.cos(turns * 2 * math.pi);
+  }
 
   @override
   void cut(Canvas canvas, SimView v) {
     final it = v.sim.itemRules;
     if (it.generatorOn) {
       // A clear lit disc for the safe circle, then a soft spill around it.
-      final strong = _genLight(v, it);
       v.cutPaint
         ..shader = null
-        ..color = Color.fromRGBO(0, 0, 0, strong ? 0.9 : 0.5);
+        ..color = Color.fromRGBO(0, 0, 0, 0.6 + 0.3 * _genGlow(it));
       canvas.drawCircle(Offset(it.genX, it.genY), it.generatorRadius, v.cutPaint);
       v.cutPaint.color = const Color(0xFF000000);
       v.cutLight(canvas, it.genX, it.genY, it.generatorRadius * 1.5);
@@ -181,15 +184,15 @@ class ItemLayer extends ViewLayer {
       // part shrinks as the fuel burns.
       final c = Offset(it.genX, it.genY);
       final ending = it.generatorEnding;
-      final blinkOff = ending && (t * 7).floor().isOdd;
+      final glow = 0.4 + 0.6 * _genGlow(it);
       v.stroke
         ..color = (ending ? _lowRed : warmYellow).withValues(alpha: 0.35)
         ..strokeWidth = 3;
       canvas.drawCircle(c, it.generatorRadius, v.stroke);
-      if (!blinkOff) {
+      {
         final share = (it.generatorTime / b.generatorTime).clamp(0.0, 1.0);
         v.stroke
-          ..color = ending ? _lowRed : warmYellow
+          ..color = (ending ? _lowRed : warmYellow).withValues(alpha: glow)
           ..strokeWidth = 5
           ..strokeCap = StrokeCap.round;
         canvas.drawArc(
@@ -205,8 +208,8 @@ class ItemLayer extends ViewLayer {
       // screen or crowded.
       v.fill.color = const Color(0xFF1D2452);
       canvas.drawRect(Rect.fromLTWH(it.genX - 26, it.genY - 50, 52, 7), v.fill);
-      if (!blinkOff) {
-        v.fill.color = ending ? _lowRed : warmYellow;
+      {
+        v.fill.color = (ending ? _lowRed : warmYellow).withValues(alpha: glow);
         canvas.drawRect(
           Rect.fromLTWH(it.genX - 26, it.genY - 50, 52 * (it.generatorTime / b.generatorTime).clamp(0.0, 1.0), 7),
           v.fill,

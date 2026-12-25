@@ -26,10 +26,17 @@ class BossLayer extends ViewLayer {
   static const Color _ceramic = Color(0xFFEDE4CF);
   static const Color _arcColor = Color(0xFFC8F2FF);
   static const Color _white = Color(0xFFFFFFFF);
+  static const Color _hot = Color(0xFFE0452B);
+  static const Color _hotText = Color(0xFFFF9A3D);
+
+  /// The top of the drawing above the boss's middle (the horn tips), and how
+  /// high a slam lifts it.
+  static const double _reach = 88, _slamLift = 30;
 
   /// The name and the health bar sit in the lower part of the strip below
   /// the HUD (see [SimView]), clear of the row of owned upgrades above them.
-  static const Rect _bar = Rect.fromLTRB(120, 134, 420, 148);
+  static const double _barBottom = 148;
+  static const Rect _bar = Rect.fromLTRB(120, 134, 420, _barBottom);
   static const double _nameY = 122;
 
   static const Rect _box = Rect.fromLTRB(-42, -44, 42, 52);
@@ -43,9 +50,19 @@ class BossLayer extends ViewLayer {
   final TextPaint _name = TextPaint(
     style: const TextStyle(color: _white, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 2),
   );
+  final TextPaint _hotName = TextPaint(
+    style: const TextStyle(color: _hotText, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 2),
+  );
 
   // The pose for this frame, worked out once and used by every pass.
-  bool _visible = false, _dying = false, _angry = false, _flash = false;
+  bool _visible = false, _dying = false, _angry = false, _flash = false, _hit = false;
+
+  /// View times for the hit tint: when the current one ends, and when the
+  /// next may start.
+  double _tintUntil = -1, _tintNext = -1;
+
+  /// How hot it is running, 0 to 1 (see [BossRules.overheat]).
+  double _heat = 0;
   int _state = BossRules.idle;
   double _x = 0, _y = 0, _groundX = 0, _groundY = 0, _lift = 0, _sx = 1, _sy = 1, _wind = 0;
 
@@ -53,7 +70,8 @@ class BossLayer extends ViewLayer {
     final sim = v.sim;
     final rules = sim.bossRules;
     final e = rules.boss;
-    _visible = _dying = false;
+    _visible = _dying = _flash = _hit = false;
+    _heat = 0;
     _lift = 0;
     _sx = _sy = 1;
     if (e != null && e.active) {
@@ -61,12 +79,19 @@ class BossLayer extends ViewLayer {
       _state = e.state;
       _wind = rules.windUp;
       _angry = rules.angry;
-      _flash = e.flash > 0;
+      _heat = rules.overheat;
+      // A hit tints the outline for a moment. Steady fire shows as a slow
+      // pulse, never a strobe.
+      if (e.flash > 0 && v.time >= _tintNext) {
+        _tintUntil = v.time + b.bossHitTintTime;
+        _tintNext = v.time + b.bossHitTintGap;
+      }
+      _hit = v.time < _tintUntil;
       _groundX = _x = e.x;
       _groundY = _y = e.y;
       if (_state == BossRules.slamWind) {
         // It heaves itself off the ground, then drops.
-        _lift = 30 * _wind * (2 - _wind);
+        _lift = _slamLift * _wind * (2 - _wind);
         _y -= _lift;
       }
       if (e.wobble > 0) {
@@ -136,7 +161,7 @@ class BossLayer extends ViewLayer {
 
     _enter(canvas);
     final tint = _tint;
-    final Color body;
+    Color body;
     if (_flash) {
       body = _white;
     } else if (tint != null) {
@@ -146,6 +171,8 @@ class BossLayer extends ViewLayer {
     } else {
       body = _grey;
     }
+    // Overheating: the whole box goes red, more and more.
+    if (_heat > 0 && !_flash) body = Color.lerp(body, _hot, 0.25 + 0.55 * _heat)!;
 
     // Feet.
     v.fill.color = _dark;
@@ -173,9 +200,10 @@ class BossLayer extends ViewLayer {
     v.fill.color = body;
     canvas.drawRRect(_boxR, v.fill);
     v.stroke
-      ..color = _dark
+      ..color = _hit ? _white : _dark
       ..strokeWidth = 4;
     canvas.drawRRect(_boxR, v.stroke);
+    v.stroke.color = _dark;
     v.fill.color = _dark;
     canvas.drawRect(const Rect.fromLTRB(-47, -52, 47, -42), v.fill);
 
@@ -276,6 +304,17 @@ class BossLayer extends ViewLayer {
     } else {
       eye = warmYellow;
     }
+    // Smoke pours off the lid when it overheats, thicker the hotter it is.
+    if (_heat > 0 && !_dying) {
+      final puffs = 3 + (_heat * 3).round();
+      for (var i = 0; i < puffs; i++) {
+        final p = (v.time * 0.8 + i / puffs) % 1;
+        v.fill.color = Color.fromRGBO(210, 205, 200, (1 - p) * (0.35 + 0.35 * _heat));
+        // It stays below the top of the horns, so it never covers the bar.
+        canvas.drawCircle(Offset(-30.0 + (i * 23) % 60 + math.sin(v.time * 2 + i) * 4, -56 - p * 22), 4 + p * 6, v.fill);
+      }
+    }
+
     final dx = sim.px - _x, dy = sim.py - _y;
     final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
     final lookX = dx / d * 3, lookY = dy / d * 3;
@@ -389,15 +428,26 @@ class BossLayer extends ViewLayer {
     final rules = sim.bossRules;
     final e = rules.boss;
     if (e == null || sim.phase != Phase.dark) return;
+    // On its way in, the boss passes behind this strip. The name and the bar
+    // wait until its horns are clear of them, then the bar fills up as it
+    // comes the rest of the way down.
+    const clearY = _barBottom + _reach;
+    var share = rules.hpShare;
+    if (e.state == BossRules.entering) {
+      if (e.y <= clearY) return;
+      share = ((e.y - clearY) / (b.bossHomeY - clearY)).clamp(0.0, 1.0);
+    }
     _at.setValues(b.worldWidth / 2, _nameY);
-    _name.render(canvas, 'THE TRANSFORMER', _at, anchor: Anchor.center);
+    if (rules.overheat > 0) {
+      _hotName.render(canvas, 'OVERHEATING: HIT IT!', _at, anchor: Anchor.center);
+    } else {
+      _name.render(canvas, 'THE TRANSFORMER', _at, anchor: Anchor.center);
+    }
 
     v.fill.color = const Color(0xFF1D2452);
     canvas.drawRRect(_barR, v.fill);
-    // The bar fills up while it makes its entrance.
-    final share = e.state == BossRules.entering ? rules.windUp : rules.hpShare;
     if (share > 0) {
-      v.fill.color = e.flash > 0 ? _white : (rules.angry ? _slamColor : heartColor);
+      v.fill.color = rules.angry ? _slamColor : heartColor;
       canvas.save();
       canvas.clipRRect(_barR);
       canvas.drawRect(Rect.fromLTWH(_bar.left, _bar.top, _bar.width * share, _bar.height), v.fill);

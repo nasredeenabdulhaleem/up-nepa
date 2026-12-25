@@ -205,6 +205,11 @@ void main() {
     expect(sim.isLit(u.lampX[0], u.lampY[0]), isTrue);
   });
 
+  test('a lamp is drawn about as wide as what it really lights', () {
+    expect(b.lampGlowRadius, greaterThanOrEqualTo(b.lampLightRadius));
+    expect(b.lampGlowRadius, lessThanOrEqualTo(b.lampLightRadius * 1.3));
+  });
+
   test('a Creeper frozen by a lamp is always being burned by it', () {
     // The light a lamp throws reaches no further than its burn does.
     expect(b.lampLightRadius, lessThanOrEqualTo(b.lampTouchRadius + b.creeperRadius));

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:up_nepa/game/balance.dart' as b;
 import 'package:up_nepa/rules/bot.dart';
+import 'package:up_nepa/rules/enemy_rules.dart';
 import 'package:up_nepa/rules/sim.dart';
 
 const dt = 1 / 60;
@@ -76,6 +77,42 @@ void main() {
     putShadeOnPlayer(sim);
     sim.step(dt, SimInput());
     expect(sim.hearts, b.playerHearts - 2);
+  });
+
+  test('a hit throws heavy enemies clear too, so standing still is not hit again at once', () {
+    final sim = GameSim(seed: 3)..startRun();
+    sim.debugSkipToNight(3);
+    sim.enemyRules.spawnRate = 0;
+    sim.stats.boltDamage = 0;
+    // A Big Shade and a Creeper (held still by the torch) both touching.
+    final big = sim.enemyRules.spawnKind(sim, EnemyKind.bigShade, x: sim.px, y: sim.py - 30)!;
+    final creeper = sim.enemyRules.spawnKind(sim, EnemyKind.creeper, x: sim.px + 6, y: sim.py - 20)!
+      ..state = EnemyRules.creeperFrozen;
+    final input = SimInput()..aimAngle = -math.pi / 2;
+    sim.step(dt, input);
+    expect(sim.hearts, b.playerHearts - 1);
+    double gap(Enemy e) =>
+        math.sqrt(math.pow(e.x - sim.px, 2) + math.pow(e.y - sim.py, 2)) - e.radius - b.playerRadius;
+    run(sim, 0.6, input);
+    expect(gap(big), greaterThan(b.hitClearMargin * 0.6), reason: 'well out of touching distance');
+    expect(gap(creeper), greaterThan(b.hitClearMargin * 0.6));
+    // The player does not move. When the safe time ends nothing is touching.
+    run(sim, b.hitSafetyTime - 0.6, input);
+    expect(sim.safety, lessThanOrEqualTo(0));
+    expect(sim.hearts, b.playerHearts - 1);
+    expect(gap(big), greaterThan(0));
+  });
+
+  test('a hit does not move the boss', () {
+    final sim = GameSim(seed: 4)..startRun();
+    final boss = sim.spawn(EnemyKind.boss, sim.px, sim.py - 30, ignoreCap: true)!
+      ..radius = b.bossRadius
+      ..hp = 100
+      ..knockbackScale = 0;
+    sim.step(dt, SimInput());
+    expect(sim.hearts, b.playerHearts - 1);
+    expect(boss.kx, 0);
+    expect(boss.ky, 0);
   });
 
   test('no hearts left ends the run, and one tap starts a fresh one', () {
@@ -253,9 +290,83 @@ void main() {
     expect(diedOnNight1, lessThanOrEqualTo(games ~/ 100), reason: 'night 1 is essentially never fatal');
     expect(avgNight, inInclusiveRange(4.5, 8), reason: 'most runs reach the boss night; overtime ends them soon after');
     expect(best, lessThan(16), reason: 'overtime gets hard quickly');
-    // The game is tuned for about half of these runs to beat the boss. The
-    // band here is wide so that small tuning changes do not break the test.
+    // The game is tuned for a careful player to beat the boss in most runs,
+    // but not all. The band here is wide so that small tuning changes do not
+    // break the test.
     expect(beatShare, inInclusiveRange(0.2, 0.9), reason: 'the boss must be beatable, and must not be a formality');
     expect(avgKill, inInclusiveRange(180, 300), reason: 'a full run takes 3 to 5 minutes');
+  });
+
+  test('clumsy player: the early nights are kind to someone who has never played', () {
+    // The novice drifts about, never dodges a warning and picks cards at
+    // random. Its one reflex is to back away from what is about to touch it.
+    const games = 150;
+    const shown = 3;
+    final lost = List.filled(shown, 0), reached = List.filled(shown, 0);
+    var alive = 0, diedOnNight1 = 0;
+    for (var seed = 0; seed < games; seed++) {
+      final r = playNoviceRun(seed, stopAfterNight: shown);
+      if (r.night > shown) alive++;
+      if (r.night == 1) diedOnNight1++;
+      for (var n = 0; n < shown && n < r.heartsLost.length; n++) {
+        lost[n] += r.heartsLost[n];
+        reached[n]++;
+      }
+    }
+    final perNight = [for (var n = 0; n < shown; n++) lost[n] / math.max(1, reached[n])];
+    // The beginner has no reflexes at all: a floor, not a target.
+    var beginnerPastNight1 = 0;
+    for (var seed = 0; seed < games; seed++) {
+      if (playNoviceRun(seed, flee: 0, stopAfterNight: 1).night > 1) beginnerPastNight1++;
+    }
+    // ignore: avoid_print
+    print('Clumsy player over $games runs: hearts lost on nights 1 to $shown: '
+        '${perNight.map((v) => v.toStringAsFixed(2)).join('  ')}; alive after night $shown: '
+        '${(100 * alive / games).toStringAsFixed(0)}%; with no reflexes at all, past night 1: '
+        '${(100 * beginnerPastNight1 / games).toStringAsFixed(0)}%');
+    expect(diedOnNight1, lessThanOrEqualTo(games ~/ 50), reason: 'night 1 does not kill a novice');
+    expect(perNight[0], lessThan(0.15), reason: 'night 1 costs a novice almost nothing');
+    expect(perNight[1], lessThan(0.5), reason: 'night 2 costs well under one heart');
+    expect(perNight[2], lessThan(1.0), reason: 'night 3 is where it starts to bite');
+    expect(alive, greaterThan(games * 0.7), reason: 'most novices see night 4');
+    expect(beginnerPastNight1, greaterThan(games * 0.9), reason: 'even with no reflexes, night 1 is survived');
+  });
+
+  test('test player: fetching fuel for the generator pays', () {
+    const games = 150;
+    var beatWith = 0, beatWithout = 0, nightsWith = 0, nightsWithout = 0, starts = 0;
+    var darkWith = 0.0, darkWithout = 0.0;
+    var countWith = 0, countWithout = 0;
+    for (var seed = 0; seed < games; seed++) {
+      final a = playBotRun(3000 + seed), c = playBotRun(3000 + seed, useGenerator: false);
+      if (a.beatBoss) beatWith++;
+      if (c.beatBoss) beatWithout++;
+      nightsWith += a.night;
+      nightsWithout += c.night;
+      starts += a.generatorStarts;
+      // Nights 2 to 4: the generator is there and the boss is not.
+      for (var n = 1; n < 4; n++) {
+        if (n < a.nightSeconds.length) {
+          darkWith += a.nightSeconds[n];
+          countWith++;
+        }
+        if (n < c.nightSeconds.length) {
+          darkWithout += c.nightSeconds[n];
+          countWithout++;
+        }
+      }
+    }
+    final lenWith = darkWith / math.max(1, countWith), lenWithout = darkWithout / math.max(1, countWithout);
+    // ignore: avoid_print
+    print('Generator over $games runs, used ${(starts / games).toStringAsFixed(1)} times a run: beat the boss '
+        '${(100 * beatWith / games).toStringAsFixed(0)}% (without fetching fuel: '
+        '${(100 * beatWithout / games).toStringAsFixed(0)}%), average night ${(nightsWith / games).toStringAsFixed(2)} '
+        '(${(nightsWithout / games).toStringAsFixed(2)}), nights 2 to 4 take ${lenWith.toStringAsFixed(1)}s '
+        '(${lenWithout.toStringAsFixed(1)}s)');
+    expect(starts, greaterThan(games), reason: 'the test player does use it');
+    // Loose on purpose: a few points either way is noise at this many runs.
+    expect(beatWith, greaterThanOrEqualTo(beatWithout - games * 0.08), reason: 'using it must not cost runs');
+    expect(nightsWith / games, greaterThan(nightsWithout / games - 0.3));
+    expect(lenWith, lessThan(lenWithout - 1), reason: 'its units end the night sooner');
   });
 }

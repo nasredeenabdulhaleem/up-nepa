@@ -80,6 +80,9 @@ class Enemy {
   /// Counts down after a hit, for the white flash.
   double flash = 0;
 
+  /// Multiplies every bit of damage it takes. 1 is normal.
+  double damageScale = 1;
+
   /// False while the enemy cannot hurt by touch.
   bool touchHurts = true;
 
@@ -103,6 +106,7 @@ class Enemy {
     kind = k;
     x = y = hp = maxHp = radius = speed = kx = ky = flash = 0;
     knockbackScale = 1;
+    damageScale = 1;
     touchHurts = true;
     unitDrop = 1;
     score = b.scoreShade;
@@ -185,6 +189,14 @@ abstract class RulesModule {
 
   /// Is this point lit by something this module owns?
   bool isLit(GameSim s, double x, double y) => false;
+
+  /// Is the player standing somewhere this module keeps safe? Nothing at all
+  /// can hurt them there.
+  bool shelters(GameSim s) => false;
+
+  /// An ordinary enemy is being moved out of the way by force. Call off
+  /// whatever it was in the middle of.
+  void enemyShoved(GameSim s, Enemy e) {}
 
   /// The meter is full. Return true to hold UP NEPA! back for now.
   bool holdUpNepa(GameSim s) => false;
@@ -380,6 +392,11 @@ class GameSim {
       e.active = false;
     }
     _clearShots();
+    // Nothing is carried over from the night that was skipped.
+    for (final u in units) {
+      u.active = false;
+    }
+    itemRules.carryingFuel = false;
     night = math.max(1, n);
     nightsSurvived = night - 1;
     offer = const [];
@@ -687,7 +704,8 @@ class GameSim {
   }
 
   /// Send an ordinary enemy running for the fence, away from ([fromX],
-  /// [fromY]). It is gone in a moment, with no score and no units.
+  /// [fromY]). It is gone once it is over the wall, with no score and no
+  /// units.
   void scareOff(Enemy e, double fromX, double fromY) {
     if (!e.active || e.flee > 0) return;
     _scareX = fromX;
@@ -714,7 +732,10 @@ class GameSim {
     e.y += ny * b.bossScareSpeed * dt;
     e.angle = math.atan2(ny, nx);
     e.flee -= dt;
-    if (e.flee <= 0) e.active = false;
+    // Gone once it is out of sight over the wall (or behind the HUD).
+    final r = e.radius;
+    final over = e.x < -r || e.x > b.worldWidth + r || e.y < b.hudHeight - r || e.y > b.worldHeight + r;
+    if (over || e.flee <= 0) e.active = false;
   }
 
   void _fire(double dt) {
@@ -844,7 +865,7 @@ class GameSim {
   /// Hurt an enemy. It is pushed away from ([fromX], [fromY]).
   void damage(Enemy e, double amount, {double? fromX, double? fromY}) {
     if (!e.active || e.flee > 0) return;
-    e.hp -= amount;
+    e.hp -= amount * e.damageScale;
     e.flash = b.hitFlashTime;
     if (fromX != null && fromY != null) {
       final dx = e.x - fromX, dy = e.y - fromY;
@@ -928,11 +949,20 @@ class GameSim {
     }
   }
 
+  /// True while the player stands somewhere a module keeps safe (the
+  /// running generator's circle).
+  bool get sheltered {
+    for (final m in modules) {
+      if (m.shelters(this)) return true;
+    }
+    return false;
+  }
+
   /// Take one heart from the player, unless they are safe or something
   /// blocks it. Returns true if a heart was lost. Every attack in the game
   /// goes through here.
   bool hurtPlayer() {
-    if (safety > 0 || invincible || phase != Phase.dark) return false;
+    if (safety > 0 || invincible || phase != Phase.dark || sheltered) return false;
     safety = b.hitSafetyTime;
     // Throw everything nearby back, so the safe time is a real escape.
     for (final o in enemies) {
@@ -941,8 +971,21 @@ class GameSim {
       final od = math.sqrt(ox * ox + oy * oy);
       if (od > b.hitKnockbackRadius || o.flee > 0) continue;
       final nx = od > 0.001 ? ox / od : 1.0, ny = od > 0.001 ? oy / od : 0.0;
-      o.kx = nx * b.hitKnockback * o.knockbackScale;
-      o.ky = ny * b.hitKnockback * o.knockbackScale;
+      var push = b.hitKnockback * o.knockbackScale;
+      if (o.kind != EnemyKind.boss) {
+        // Heavy ones are thrown less far, but every one of them ends up
+        // clear of the player. (Knockback that decays at rate k carries a
+        // body its speed divided by k.)
+        final clear = o.radius + b.playerRadius + b.hitClearMargin - od;
+        if (clear > 0) {
+          for (final m in modules) {
+            m.enemyShoved(this, o);
+          }
+          push = math.max(push, clear * b.knockbackDecay + o.speed);
+        }
+      }
+      o.kx = nx * push;
+      o.ky = ny * push;
     }
     for (final m in modules) {
       if (m.absorbHit(this)) {

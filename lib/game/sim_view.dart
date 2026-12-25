@@ -12,6 +12,7 @@ import 'layers/enemy_layer.dart';
 import 'layers/item_layer.dart';
 import 'layers/upgrade_layer.dart';
 import 'layers/view_layer.dart';
+import 'platform.dart';
 import 'up_nepa_game.dart';
 
 const Color nightBlue = Color(0xFF0B1030);
@@ -142,6 +143,11 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
   );
   final TextPaint bigText = TextPaint(
     style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 44, fontWeight: FontWeight.w900),
+  );
+
+  /// For a headline too long for [bigText] ("CLICK OR PRESS SPACE").
+  final TextPaint _wideText = TextPaint(
+    style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 36, fontWeight: FontWeight.w900),
   );
 
   double time = 0;
@@ -442,14 +448,19 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
       fill.color = _dimSheet;
       canvas.drawRect(_area, fill);
       _text(canvas, bigText, 'PAUSED', cx, 420);
-      _text(canvas, smallText, 'Tap, or press P, to carry on', cx, 480);
+      _text(canvas, smallText, onComputer ? 'Click, or press P, to carry on' : 'Tap to carry on', cx, 480);
       return;
     }
     switch (sim.phase) {
       case Phase.ready:
         _text(canvas, titleText, 'UP NEPA!', cx, 330);
-        _text(canvas, bigText, 'TAP TO PLAY', cx, 520);
-        _text(canvas, smallText, 'Drag to move. The torch aims itself.', cx, 580);
+        if (onComputer) {
+          _text(canvas, _wideText, 'CLICK OR PRESS SPACE', cx, 520);
+          _text(canvas, smallText, 'WASD or arrows to move. Mouse aims.', cx, 580);
+        } else {
+          _text(canvas, bigText, 'TAP TO PLAY', cx, 520);
+          _text(canvas, smallText, 'Drag to move. The torch aims itself.', cx, 580);
+        }
         _text(canvas, smallText, 'build $buildLabel', cx, b.worldHeight - 30);
       case Phase.dark:
         // One short line in the strip below the HUD. The boss's name and
@@ -485,7 +496,12 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
         _text(canvas, hudText, _gameOverScore, cx, 420);
         _text(canvas, hudText, _survivedLabel, cx, 460);
         if (sim.phaseTime > b.gameOverLock) {
-          _text(canvas, bigText, 'TAP TO PLAY AGAIN', cx, 580);
+          if (onComputer) {
+            _text(canvas, _wideText, 'CLICK OR PRESS SPACE', cx, 580);
+            _text(canvas, smallText, 'to play again', cx, 626);
+          } else {
+            _text(canvas, bigText, 'TAP TO PLAY AGAIN', cx, 580);
+          }
         }
       default:
         break;

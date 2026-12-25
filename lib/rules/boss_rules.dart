@@ -49,6 +49,17 @@ class BossRules extends RulesModule {
   /// The next share of hit points at which a battery cell is knocked out.
   double _nextCell = 1 - b.bossCellShare;
 
+  /// Seconds since it landed.
+  double fightTime = 0;
+
+  /// How much extra every hit does because the fight has dragged: 1 is
+  /// normal, and it climbs once the boss starts to overheat.
+  double get damageScale => (1 + b.bossOverheatPerSecond * (fightTime - b.bossOverheatAfter))
+      .clamp(1.0, b.bossOverheatMax);
+
+  /// How hot it is running, from 0 (not at all) to 1 (as hot as it gets).
+  double get overheat => boss == null ? 0 : (damageScale - 1) / (b.bossOverheatMax - 1);
+
   /// True from the boss's arrival until it dies. Ordinary spawning is
   /// thinned while this is true.
   bool get fightOn => boss != null;
@@ -95,6 +106,7 @@ class BossRules extends RulesModule {
 
   void _forget() {
     boss = null;
+    fightTime = 0;
     _done = false;
     _nextAttack = 0;
     _slamCount = 0;
@@ -158,6 +170,7 @@ class BossRules extends RulesModule {
     _volleysLeft = 0;
     _slamCount = 0;
     _nextCell = 1 - b.bossCellShare;
+    fightTime = 0;
     boss = e;
     // The fight is the boss's: far fewer ordinary enemies come while it lasts.
     s.enemyRules.spawnRate = b.bossFightSpawnRate;
@@ -185,6 +198,8 @@ class BossRules extends RulesModule {
       _volleyTimer -= dt;
       if (_volleyTimer <= 0) _throwRing(s, e);
     }
+    if (e.state != entering) fightTime += dt;
+    e.damageScale = damageScale;
     e.timer -= dt;
     switch (e.state) {
       case entering:
@@ -251,7 +266,7 @@ class BossRules extends RulesModule {
   void _wander(GameSim s, Enemy e, double dt) {
     _wanderTimer -= dt;
     final dx = _targetX - e.x, dy = _targetY - e.y;
-    if (_wanderTimer <= 0 || dx * dx + dy * dy < 36) {
+    if (_wanderTimer <= 0 || dx * dx + dy * dy < b.bossWanderArrive * b.bossWanderArrive) {
       _wanderTimer = b.bossWanderTime;
       // Stay roughly above the player, but never come down after them.
       _targetX = (s.px + (s.rng.nextDouble() - 0.5) * b.bossWanderSpread).clamp(_minX, _maxX);
@@ -364,8 +379,8 @@ class BossRules extends RulesModule {
       final a = _volleyAngle + i * 2 * math.pi / n;
       final cx = math.cos(a), cy = math.sin(a);
       s.addSpark(
-        e.x + cx * e.radius * 0.6,
-        e.y + cy * e.radius * 0.6,
+        e.x + cx * e.radius * b.bossSparkStartShare,
+        e.y + cy * e.radius * b.bossSparkStartShare,
         cx * b.bossSparkSpeed,
         cy * b.bossSparkSpeed,
         life: b.bossSparkLife,
