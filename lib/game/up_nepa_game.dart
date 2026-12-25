@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../rules/bot.dart';
 import '../rules/sim.dart';
 import 'balance.dart' as b;
+import 'layers/debug_layer.dart';
 import 'sim_view.dart';
 
 /// Build label shown on the start screen, set by CI with --dart-define=BUILD=...
@@ -41,6 +42,14 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   int? pendingPick;
 
   bool runPaused = false;
+
+  /// The hidden debug display.
+  DebugLayer get debugLayer => view.layers.whereType<DebugLayer>().first;
+
+  /// Pause or carry on. Does nothing when no run is on.
+  void togglePause() {
+    if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = !runPaused;
+  }
   double _accumulator = 0;
 
   // Screen shake.
@@ -202,7 +211,9 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     if (event is KeyDownEvent) {
       final key = event.logicalKey;
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
-        if (sim.phase != Phase.ready && sim.phase != Phase.gameOver) runPaused = !runPaused;
+        togglePause();
+      } else if (key == LogicalKeyboardKey.backquote) {
+        debugLayer.toggle();
       } else if (key == LogicalKeyboardKey.digit1) {
         pendingPick = 0;
       } else if (key == LogicalKeyboardKey.digit2) {

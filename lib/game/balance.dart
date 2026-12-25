@@ -186,4 +186,21 @@ const double aimDeadZone = 10;
 // DEBUG DISPLAY
 // ════════════════════════════════════════════════════════════════════════════
 
-// (debug display numbers go here)
+/// Tap the version number this many times, within this many seconds.
+const int debugTapCount = 5;
+const double debugTapWindow = 3;
+
+/// The frame rate is averaged over this long, and the worst frame is the
+/// worst of this long.
+const double debugFpsWindow = 0.5;
+const double debugWorstWindow = 1;
+
+/// Seconds between refreshes of the numbers, so they can be read.
+const double debugTextRefresh = 0.25;
+
+/// The panel is a strip along the bottom, from here down.
+const double debugPanelTop = 800;
+
+/// The highest night the chooser offers, and the night "BOSS" jumps to.
+const int debugMaxNight = 30;
+const int debugBossNight = 5;
