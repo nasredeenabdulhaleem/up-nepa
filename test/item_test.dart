@@ -226,7 +226,8 @@ void main() {
       sim.step(dt, SimInput());
       expect(it.carryingFuel, isTrue);
       sim.fillMeter();
-      run(sim, b.silenceTime + b.waveTime + b.brightTime + b.fadeTime + 0.5);
+      // The bright time waits for an upgrade to be picked.
+      run(sim, b.silenceTime + b.waveTime + b.brightTime + b.fadeTime + 0.5, SimInput()..pick = 0);
       expect(sim.night, 3);
       expect(it.carryingFuel, isTrue);
     });
