@@ -260,10 +260,10 @@ def _growl(sr, rng, seconds, f=50.0):
 def boss_arrive(sr, rng):
     """A very heavy thing lands, then growls with electricity."""
     x = silence(sr, 2.3)
-    mix(x, sat(decay(tone(sr, 0.7, 98, 31, 'sine'), sr, 0.6, attack=0.002), 2.2))
+    mix(x, sat(decay(tone(sr, 0.7, 98, 31, 'sine'), sr, 0.6, attack=0.005), 2.2))
     crash = lp1(noise(int(sr * 0.7), rng), sr, 1700)
-    mix(x, decay(crash, sr, 0.5, attack=0.001), gain=0.55)
-    mix(x, partials(sr, 163.0, 0.8, [(1, 1.0, 0.7), (2.32, 0.5, 0.45), (3.87, 0.3, 0.3), (5.9, 0.2, 0.2)]), gain=0.3)
+    mix(x, decay(crash, sr, 0.5, attack=0.005), gain=0.55)
+    mix(x, partials(sr, 163.0, 0.8, [(1, 1.0, 0.7), (2.32, 0.5, 0.45), (3.87, 0.3, 0.3), (5.9, 0.2, 0.2)], attack=0.005), gain=0.3)
     for _ in range(9):
         at = rng.uniform(0.12, 0.6)
         tick = decay(biquad(noise(int(sr * 0.03), rng), sr, 'bp', rng.uniform(900, 2600), 3.0), sr, 0.02)
