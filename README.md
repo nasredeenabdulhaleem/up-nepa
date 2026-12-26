@@ -12,9 +12,9 @@ An arcade shooter for web and Android. The power has gone out in a Nigerian comp
 | 1 | Pipeline: empty game on GitHub Pages, signed APK | done |
 | 2 | Light test: player, torch, darkness | done |
 | 3 | Fun test: Shades, units, meter, UP NEPA!, hearts, restart | done |
-| 4 | Full game: all enemies, upgrades, battery, generator, boss | done, **waiting for feedback** |
-| 5 | Look and sound | next |
-| 6 | Finish: balance, performance, sharing, link preview | |
+| 4 | Full game: all enemies, upgrades, battery, generator, boss | done |
+| 5 | Look and sound, now in 3D: models, animation, effects, menus, settings, sound and music | done, **waiting for feedback** |
+| 6 | Finish: balance, performance on real phones, link preview and icons | next |
 
 ## Controls
 
@@ -26,9 +26,11 @@ An arcade shooter for web and Android. The power has gone out in a Nigerian comp
 
 Escape or P pauses on a computer. On a phone, tap the pause button next to the hearts. Leaving the tab or the app pauses too. Keys 1, 2 and 3 pick an upgrade card.
 
+Settings (the gear on the start, pause and results screens): music, sound, vibration, and less flashing and shaking. They and the best score are kept on the device; if the browser blocks storage the game still runs and simply forgets them.
+
 ## What is in the game
 
-Phase 4 added everything below.
+**The look.** The game is drawn in 3D: a low-poly compound seen from above and behind, with a water tank, washing line, parked keke, plastic chairs, a gate, a cat that watches from the wall, and the street and neighbours' houses beyond. At night only the torch, two small lamps and a few candles give light. When the meter fills there is half a second of silence, then bulbs catch one after another across the whole street, a wave of light sweeps the yard, the crowd shouts, and the neighbours come out to cheer.
 
 **Enemies.** Each one warns before it attacks.
 
@@ -92,8 +94,13 @@ Every balance number lives in [lib/game/balance.dart](lib/game/balance.dart). Ch
 | [lib/rules/bot.dart](lib/rules/bot.dart) | The two automatic test players: a careful one and a clumsy novice |
 | [lib/game/up_nepa_game.dart](lib/game/up_nepa_game.dart) | Game loop, controls, pause, screen shake |
 | [lib/game/platform.dart](lib/game/platform.dart) | Tells a computer from a phone, for the words on screen only |
-| [lib/game/sim_view.dart](lib/game/sim_view.dart) | Drawing of the compound, player, darkness and HUD |
-| [lib/game/layers/](lib/game/layers) | Drawing for enemies, the boss, upgrades, items and the debug display, one file each |
+| [lib/render3d/](lib/render3d) | The small 3D renderer: camera, shapes, lighting and darkness, particles |
+| [lib/game/sim_view.dart](lib/game/sim_view.dart) | The order in which a frame is drawn |
+| [lib/game/layers/](lib/game/layers) | One file per part of the picture: world, player, enemies, boss, items, upgrades, effects, interface, debug display |
+| [lib/game/world/](lib/game/world), [actors/](lib/game/actors), [boss/](lib/game/boss), [items/](lib/game/items), [fx/](lib/game/fx), [ui/](lib/game/ui) | The models, animation, effects and menus those layers use |
+| [lib/game/settings.dart](lib/game/settings.dart) | Settings and best score, saved on the device |
+| [lib/audio/](lib/audio) | Sound, music and vibration |
+| [tool/](tool) | The scripts that make and check every sound |
 | [test/](test) | Tests for each rules file, the debug display and controls, plus several hundred runs by the test players in [test/sim_test.dart](test/sim_test.dart) |
 
 The test players print their results in every `flutter test` run. Numbers below are from the phase 4 build.
@@ -141,7 +148,14 @@ rm key.pem cert.pem
 Recorded here so they can be questioned later.
 
 - **Play area is fixed at 540 x 960 world units, portrait.** Every device sees exactly this area, scaled to fit, so scores are comparable.
-- **Darkness is one offscreen layer**: a dark sheet with soft holes cut out for the torch beam, the glow around the player and the small lights. No blurs, and only one full-screen layer. Enemies are drawn under the sheet and their eyes on top of it, so anything outside the light shows as a pair of eyes.
+- **3D is drawn by a small renderer of our own on Flutter's ordinary canvas**, not by a GPU 3D engine. Flame's GPU 3D package does not run on the web, and the brief asks for one codebase for web and Android. Models are flat-shaded triangles, sorted far to near and drawn in one call. The rules are still 2D and were not changed by the move to 3D.
+- **The camera is fixed**, looking down at 58 degrees from behind the near kerb, so the whole play area is always in view and every device sees the same thing. The near wall is only a kerb so it never hides anything.
+- **Darkness is one offscreen layer over the ground**: a dark sheet with a soft hole for every light. Models are lit from the same list of lights, so anything outside the light is a dark shape with a pair of glowing eyes. Light in the air (torch cone, wave, rays) is drawn as additive triangles, so it can only brighten the picture and never hides an enemy. No blurs.
+- **All art is drawn in code.** There are no image files. Nothing carries a brand name or logo.
+- **On the web, sound uses the browser's own Web Audio engine**; on Android it uses the `audioplayers` plugin through `flame_audio`. The plugin's web side makes one audio context per sound, which Safari does not allow in the numbers this game needs, and it cannot loop music layers in step.
+- **Sharing uses the device's share sheet**; where there is none, the result text is copied to the clipboard.
+- **First-run teaching** is four short lines, each waiting until the player has done the thing. It ends for good the first time the meter fills.
+- **The cheering neighbours and the strings of coloured bulbs** were added so that the whole street visibly comes alive at UP NEPA!.
 - **The torch fires light bolts** at the nearest enemy inside the beam. Aiming decides what gets hit; the player never presses a fire button.
 - **The rules run at a fixed 120 steps per second**, separate from the frame rate, so the game plays the same on a 60 Hz phone and a 144 Hz monitor.
 - **Two-thumb aim is by order, not by side of the screen**: the first finger down moves, a second finger aims. It works the same for left-handed players.
@@ -178,20 +192,27 @@ Recorded here so they can be questioned later.
 
 ## Download size
 
-Measured on the phase 1 build, gzip-compressed as browsers receive it:
+Measured on the phase 5 build, gzip-compressed as browsers receive it:
 
 | | Size |
 |---|---|
-| Game code (`main.dart.js`) | 0.4 MB |
+| Game code (`main.dart.js`) | 0.5 MB |
 | Renderer in Chrome and Edge | 2.1 MB |
 | Renderer in Safari and Firefox | 2.9 MB |
+| Sound and music (47 files, loaded in the background) | 1.1 MB |
+| Font | 0.03 MB |
 
-So the first visit downloads about 2.5 MB in Chrome and 3.3 MB in Safari. Almost all of it is Flutter's renderer, which is cached after the first visit. The `deploy-web` run summary reports the current numbers on every deploy.
+So the first visit downloads about 3.7 MB in Chrome and 4.5 MB in Safari. Most of it is Flutter's renderer, which is cached after the first visit. The game starts before the sound has finished loading. The `deploy-web` run summary reports the current numbers on every deploy.
 
 ## Credits and licences
 
 - [Flutter](https://flutter.dev), BSD 3-Clause
-- [Flame](https://flame-engine.org), MIT
-- Text currently uses the Roboto font that ships with Flutter (Apache 2.0)
+- [Flame](https://flame-engine.org) and flame_audio, MIT
+- [audioplayers](https://pub.dev/packages/audioplayers), MIT
+- [shared_preferences](https://pub.dev/packages/shared_preferences) and [share_plus](https://pub.dev/packages/share_plus), BSD 3-Clause
+- **Font:** Lilita One by Juan Montoreano, SIL Open Font License 1.1. The licence is in [assets/fonts/OFL-LilitaOne.txt](assets/fonts/OFL-LilitaOne.txt).
+- **Art:** all drawn in code for this game. No third-party art.
+- **Sound.** Every sound and all the music in UP NEPA! was synthesised for this game by the scripts in [tool/](tool) (`python3 tool/make_audio.py`): original work, made from arithmetic, with no samples or recordings from anyone else. The synthesiser uses only the Python standard library. MP3 files were encoded with LAME (through the `lameenc` Python package); short effects are plain WAV. `tool/check_audio.py` measures every file (it needs `afconvert`, which comes with macOS).
+- **The "UP NEPA!" shout** is a synthesised placeholder. To use a real recording, save it as `assets/audio/up_nepa.mp3` (MP3, about 2 to 3 seconds, starting right on the shout with no silence in front) and push; the game plays whatever is in that file at the moment the light comes back. Credit the people in the recording here.
 
-No third-party art or audio is used yet. Sources will be listed here as they are added.
+Nobody has listened to the sounds yet: they were made and checked by measurement only.
