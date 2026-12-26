@@ -380,6 +380,7 @@ class UiLayer extends ViewLayer {
 
   @override
   void update(double dt, SimView v) {
+    _easeStartLight(dt, v);
     final sim = v.sim, game = v.game;
     final paused = _isPaused(v);
 
@@ -438,9 +439,20 @@ class UiLayer extends ViewLayer {
 
   // ── The start screen's light and life ─────────────────────────────────────
 
-  double _bulbShare(SimView v) => TitleLogo.bulbLit(_readyTime, calm: v.settings.calm) ? 1 : 0;
+  // The logo's bulb stutters on, but the light it throws over the yard is
+  // big, so that light rises smoothly: nothing large may blink quickly.
+  double _bulbGlow = 0, _lettersGlow = 0;
 
-  double _lettersShare(SimView v) => TitleLogo.lettersLit(_readyTime, calm: v.settings.calm);
+  void _easeStartLight(double dt, SimView v) {
+    final calm = v.settings.calm;
+    final k = 1 - math.exp(-dt * 5);
+    _bulbGlow += ((TitleLogo.bulbLit(_readyTime, calm: calm) ? 1 : 0) - _bulbGlow) * k;
+    _lettersGlow += (TitleLogo.lettersLit(_readyTime, calm: calm) - _lettersGlow) * k;
+  }
+
+  double _bulbShare(SimView v) => _bulbGlow;
+
+  double _lettersShare(SimView v) => _lettersGlow;
 
   /// True while the yard still has the start screen's light on it: on the
   /// start screen, and for a moment after as it fades.
