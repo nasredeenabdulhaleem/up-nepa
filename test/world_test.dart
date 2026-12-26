@@ -45,8 +45,23 @@ void main() {
         last = l;
         calmLast = c;
       }
-      expect(drops, greaterThanOrEqualTo(2));
+      // One dip and no more: a lamp never flashes faster than three a second.
+      expect(drops, 1);
       expect(calmDrops, 0);
+    });
+
+    test('a catching bulb dips once, never to black, and is steady inside the stutter time', () {
+      for (var i = 0; i < layout.bulbCount; i++) {
+        var low = 1.0;
+        var seenHigh = false;
+        for (var u = 0.0; u < Mains.stutter; u += 1 / 480) {
+          final l = Mains.bulbLevel(Phase.wave, 0.04 + u, 0, 0, i, false);
+          if (l >= Mains.firstCatch - 1e-9) seenHigh = true;
+          if (seenHigh && l < low) low = l;
+        }
+        expect(low, closeTo(Mains.dipLevel, 1e-9));
+        expect(Mains.bulbLevel(Phase.wave, 0.04 + Mains.stutter, 0, 0, i, false), 1);
+      }
     });
 
     test('bulbs die in groups as the light fades, never all at once', () {

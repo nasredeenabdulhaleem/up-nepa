@@ -54,6 +54,12 @@ class Camera3 {
   double get eyeY => _ey;
   double get eyeZ => _ez;
 
+  /// Where the target is on the screen and the focal length in use right
+  /// now, with shake and zoom. Valid after [update].
+  double get screenX => _x0;
+  double get screenY => _y0;
+  double get focalNow => _f;
+
   /// Call once a frame after changing any setting.
   void update() {
     _s = math.sin(pitch);

@@ -48,6 +48,9 @@ class UpNepaMoment {
   final TitleCard title = TitleCard();
   final math.Random _random = math.Random(11);
 
+  /// Bits of light thrown up by the ring of the wave, per second.
+  static const double _bitRate = 170, _hugeBitRate = 120;
+
   /// Seconds since the wave began, or below 0 when nothing is going on.
   double _clock = -1;
 
@@ -195,7 +198,10 @@ class UpNepaMoment {
   void _throwBits(double dt, SimView v) {
     final sim = v.sim;
     final r = sim.waveRadius;
-    _bitDebt += dt * (sim.hugeUpNepa ? 260 : 170);
+    // The huge one already has the boss's burst and more confetti in the
+    // air: fewer bits here, or the pool of particles runs over and the
+    // confetti is the first thing to go.
+    _bitDebt += dt * (sim.hugeUpNepa ? _hugeBitRate : _bitRate);
     while (_bitDebt >= 1) {
       _bitDebt -= 1;
       final a = _random.nextDouble() * math.pi * 2;

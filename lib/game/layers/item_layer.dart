@@ -8,6 +8,7 @@ import '../../render3d/lights.dart';
 import '../../render3d/scene3.dart';
 import '../../rules/item_rules.dart';
 import '../../rules/sim.dart';
+import '../actors/actor_math.dart';
 import '../balance.dart' as b;
 import '../items/card_moves.dart';
 import '../items/item_models.dart';
@@ -42,6 +43,9 @@ class ItemLayer extends ViewLayer {
 
   /// How big the pickups are drawn (the models are small).
   static const double _cellScale = 1.4, _canScale = 1.4, _genScale = 1.25;
+
+  /// How high the carried fuel can rides: just above the player's head.
+  static const double _carryHeight = 52 * actorScale;
 
   /// Where the smoke leaves the exhaust, in the world.
   static const double _exhaustX = _gx + ItemModels.exhaustX * _genScale;
@@ -149,6 +153,12 @@ class ItemLayer extends ViewLayer {
     style: const TextStyle(fontFamily: gameFont, color: _lowOrange, fontSize: 15.5),
   );
   RRect? _lowPill, _fuelPill;
+
+  /// The least room between the row of owned upgrades and the hint, and how
+  /// far down the hint moves when there is less (below the strip that holds
+  /// the boss's bar or the interface's line, see [SimView]).
+  static const double _hintGap = 10, _hintLower = 64;
+  static const Rect _hintWindow = Rect.fromLTRB(0, _hintY - 16, b.worldWidth, _hintY + 16);
   static const Color _pillBack = Color(0xD00B1030);
 
   // ── Moving parts ──────────────────────────────────────────────────────────
@@ -530,7 +540,7 @@ class ItemLayer extends ViewLayer {
       // The can rides above the player's head, swaying as they run.
       s.lightFixed(math.max(0.75, v.lightList.at(sim.px, sim.py)));
       s.push();
-      s.translate(sim.px, sim.py, 52 + math.sin(t * 6) * 2);
+      s.translate(sim.px, sim.py, _carryHeight + math.sin(t * 6) * 2);
       s.rotateZ(math.sin(t * 2.6) * 0.5);
       s.rotateX(math.sin(t * 6) * 0.12);
       ItemModels.fuelCan(s);
@@ -731,7 +741,15 @@ class ItemLayer extends ViewLayer {
     }
     final age = _hintTime - left;
     final slide = 1 - CardMoves.smooth(math.min(age, left) / 0.3);
+    // Late in a run the row of owned upgrades reaches under the hint: then
+    // the hint goes one line lower, clear of the row and of the strip.
+    final row = CardMoves.rowLeft + CardMoves.rowWidth(v.sim.upgradeRules.level);
+    final lower = row + _hintGap > pill.left ? _hintLower : 0.0;
     canvas.save();
+    canvas.translate(0, lower);
+    // It slides in from the edge of the play column, not from the edge of a
+    // wide screen, where it would cross the scenery.
+    canvas.clipRect(_hintWindow);
     canvas.translate(slide * (pill.width + 30), 0);
     v.fill.color = _pillBack;
     canvas.drawRRect(pill, v.fill);

@@ -65,6 +65,22 @@ void main() {
       }
     });
 
+    test('never flashes faster than three times a second', () {
+      // Take the steady fade out of it: what is left is the stutter, which
+      // is either whole or cut. A flash is one cut. Note when each begins.
+      final cuts = <double>[];
+      var wasCut = false;
+      for (var t = 0.0005; t < gutterTime; t += 0.001) {
+        final isCut = gutter(t, calm: false) / (1 - t / gutterTime) < 0.9;
+        if (isCut && !wasCut) cuts.add(t);
+        wasCut = isCut;
+      }
+      expect(cuts, isNotEmpty);
+      for (final start in cuts) {
+        expect(cuts.where((c) => c >= start && c < start + 1).length, lessThanOrEqualTo(3));
+      }
+    });
+
     test('never gets brighter than a plain fade', () {
       for (var t = 0.0; t < gutterTime; t += 0.01) {
         expect(gutter(t, calm: false), lessThanOrEqualTo(1 - t / gutterTime + 1e-9));

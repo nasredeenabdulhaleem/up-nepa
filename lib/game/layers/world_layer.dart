@@ -26,8 +26,7 @@ class WorldLayer extends ViewLayer {
     // Bulbs come on in order of distance from the middle of the yard, as if
     // the light spread outwards; the coloured strings run from the gate.
     for (var i = 0; i < layout.lamps.length; i++) {
-      final l = layout.lamps[i];
-      _mains.setOrder(i, _distance(l[0] - cx, l[1] - cy) / 1000);
+      _mains.setOrder(i, _lampOrder[i]);
     }
     for (var i = 0; i < layout.festoonPerString * 2; i++) {
       _mains.setOrder(layout.bulbFestoon + i, 0.9 * (i % layout.festoonPerString + 0.5) / layout.festoonPerString);
@@ -39,6 +38,11 @@ class WorldLayer extends ViewLayer {
   }
 
   static double _distance(double dx, double dy) => math.sqrt(dx * dx + dy * dy);
+
+  /// When each lamp of [layout.lamps] comes on within the wave (0 first, 1
+  /// last): roughly from the middle of the yard outwards, but no two at the
+  /// same moment, so lamps that stand in a row never blink together.
+  static const List<double> _lampOrder = [0.40, 0.55, 0.20, 0.72, 0.30, 0.86, 0.62, 0.79, 0.67, 0.93, 1.0, 0.48];
 
   // ── Places other layers may want ──────────────────────────────────────────
 

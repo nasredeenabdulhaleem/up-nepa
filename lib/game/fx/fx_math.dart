@@ -40,11 +40,15 @@ double gutter(double t, {required bool calm}) {
   if (t >= gutterTime) return 0;
   final fall = 1 - t / gutterTime;
   if (calm) return fall * fall;
-  // Short drop-outs that come more often as it dies.
-  final beat = hash01((t * 11).floorToDouble());
+  // Drop-outs that come more often as it dies. With [gutterBeats] a second
+  // the light can go down and up again at most two and a half times a
+  // second, which keeps it under three flashes a second.
+  final beat = hash01((t * gutterBeats).floorToDouble());
   final cut = beat < 0.2 + 0.55 * (t / gutterTime) ? 0.3 : 1.0;
   return fall * cut;
 }
+
+const double gutterBeats = 5;
 
 const double gutterTime = 1.5;
 

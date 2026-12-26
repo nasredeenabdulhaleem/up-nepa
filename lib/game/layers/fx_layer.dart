@@ -29,7 +29,7 @@ class FxLayer extends ViewLayer {
   final WarningsFx warnings = WarningsFx();
   final ScreenFx screen = ScreenFx();
 
-  final LightMesh _air = LightMesh(2200);
+  final LightMesh _air = LightMesh(3000);
   final LightMesh _top = LightMesh(260);
 
   @override
@@ -53,10 +53,12 @@ class FxLayer extends ViewLayer {
   void lights(Lights l, SimView v) {
     moment.lights(l, v);
     torch.lights(l, v);
+    shots.lights(l, v);
   }
 
   @override
   void groundGlow(Canvas canvas, SimView v) {
+    torch.groundGlow(canvas, v);
     shots.groundGlow(canvas, v);
     warnings.groundGlow(canvas, v);
     moment.groundGlow(canvas, v);
@@ -70,9 +72,11 @@ class FxLayer extends ViewLayer {
   @override
   void glow(Canvas canvas, SimView v) {
     _air.begin();
+    // The UP NEPA! moment goes in first: if the mesh ever fills up, it is a
+    // bolt's tail that is dropped and never a piece of the wave of light.
+    moment.glow(canvas, _air, v);
     torch.glow(_air, v);
     shots.glow(_air, v);
-    moment.glow(canvas, _air, v);
     _air.flush(canvas);
     screen.glow(canvas, v);
   }

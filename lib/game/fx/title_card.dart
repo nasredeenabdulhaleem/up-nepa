@@ -24,9 +24,11 @@ class TitleCard {
   static const double _bigY = 366, _smallY = 284;
   static const double _bigScale = 1.14, _smallScale = 0.84;
 
-  /// How deep the letters' lower edge is, in steps of [_sideStep].
-  static const int _sideSteps = 4;
-  static const double _sideStep = 2.2;
+  /// How deep the letters' lower edge is, in steps of [_sideStep]. Every
+  /// step is one more big letter to draw each frame, so there are only two:
+  /// the dark outline hides the join between them.
+  static const int _sideSteps = 2;
+  static const double _sideStep = 4.4;
 
   static const Color _outline = Color(0xFF2A0F4A);
   static const Color _side = Color(0xFFE2601C);

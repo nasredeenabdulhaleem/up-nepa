@@ -67,23 +67,64 @@ class Street {
   static const Color _carGlass = Color(0xFF2A3350);
   static const Color _tyre = Color(0xFF1B1D2A);
 
+  /// What never moves or changes, recorded once (see [Mesh3]): the street
+  /// walls, the poles, tree trunks and the car; and the transformer, which
+  /// is away from its pole while the boss is in the yard.
+  final Mesh3 _still = Mesh3(), _trafoStill = Mesh3();
+
+  /// One recording for each house. It is made again when the house's light
+  /// changes: [_houseKey] is what it was recorded for.
+  final List<Mesh3> _houseStill = List.generate(houses.length, (_) => Mesh3());
+  final List<double> _houseKey = List.filled(houses.length, -1);
+
   void build(Scene3 s, SimView v, Mains m, double joy) {
     final time = v.time;
     final night = v.dark > 0.5;
     for (var n = 0; n < houses.length; n++) {
-      _house(s, n, m.level[bulbHouse + n], time, night);
+      final level = m.level[bulbHouse + n].toDouble();
+      final candle = night && houses[n][8] > 0 && level <= 0.5;
+      final key = level + (candle ? 10 : 0);
+      final mesh = _houseStill[n];
+      if (key != _houseKey[n]) {
+        _houseKey[n] = key;
+        mesh.clear();
+      }
+      if (!s.replay(mesh)) {
+        s.record(mesh);
+        _house(s, n, level, candle);
+        s.endRecord();
+        s.replay(mesh);
+      }
+      if (candle) _candleWindow(s, n, time);
     }
-    _streetWalls(s);
+    if (!s.replay(_still)) {
+      s.record(_still);
+      _streetWalls(s);
+      _pole(s, poleX, bulbStreet);
+      for (var i = 0; i < otherPoles.length; i++) {
+        _pole(s, otherPoles[i], bulbStreet + 1 + i);
+      }
+      for (final t in mangoes) {
+        litAt(s, t[0], t[1] + 20, _moon);
+        s.cyl(t[0], t[1], 0, 6, 4, t[3] + t[2] * 0.2, _trunk, sides: 5, caps: false);
+      }
+      _carModel(s);
+      s.endRecord();
+      s.replay(_still);
+    }
     _kioskModel(s, m.level[bulbKiosk], time);
     final boss = v.sim.bossRules.boss != null;
-    _pole(s, poleX, m.level[bulbStreet], bulbStreet);
     if (boss) {
       _brokenMount(s, time);
-    } else {
+    } else if (!s.replay(_trafoStill)) {
+      s.record(_trafoStill);
       _transformer(s);
+      s.endRecord();
+      s.replay(_trafoStill);
     }
+    _streetBulb(s, poleX, m.level[bulbStreet], bulbStreet);
     for (var i = 0; i < otherPoles.length; i++) {
-      _pole(s, otherPoles[i], m.level[bulbStreet + 1 + i], bulbStreet + 1 + i);
+      _streetBulb(s, otherPoles[i], m.level[bulbStreet + 1 + i], bulbStreet + 1 + i);
     }
     _wires(s, time);
     for (var n = 0; n < mangoes.length; n++) {
@@ -92,7 +133,6 @@ class Street {
     for (var n = 0; n < palms.length; n++) {
       _palm(s, palms[n], n, time);
     }
-    _carModel(s);
     if (joy > 0.03) _people(s, time, joy);
     if (night && m.live < 0.3) _fireflies(s, time);
     s.resetMaterial();
@@ -128,7 +168,21 @@ class Street {
     s.bias = 0;
   }
 
-  void _house(Scene3 s, int n, double level, double time, bool night) {
+  /// The window that holds a candle at night: its flame flickers, so it is
+  /// drawn every frame, on top of the recorded house.
+  void _candleWindow(Scene3 s, int n, double time) {
+    final h = houses[n];
+    final cx = h[0], y1 = h[1], w = h[2], ht = h[4];
+    final floor = ht > 70 ? ht / 2 : ht;
+    final candle = 0.5 + 0.12 * math.sin(time * 9 + n) * math.sin(time * 3.7 + n * 2.0);
+    s.lightFrom(cx, y1 + 26);
+    _window(s, cx - w * 0.32 - 11, cx - w * 0.32 + 11, y1 + 0.5, 15, 31, 0, candle, _moon, 0, floor);
+    s.glow = 0;
+  }
+
+  /// One house. With [candle] the window that holds the candle is left out
+  /// (see [_candleWindow]).
+  void _house(Scene3 s, int n, double level, bool candle) {
     final h = houses[n];
     final cx = h[0], y1 = h[1], w = h[2], ht = h[4], rh = h[5];
     final x0 = cx - w / 2, x1 = cx + w / 2, y0 = y1 - h[3];
@@ -169,8 +223,7 @@ class Street {
     }
     s.twoSided = false;
 
-    // Door and windows. One window may hold a candle at night.
-    final candle = h[8] > 0 && night ? 0.5 + 0.12 * math.sin(time * 9 + n) * math.sin(time * 3.7 + n * 2.0) : 0.0;
+    // Door and windows.
     final yf = y1 + 0.5;
     final off = (n % 3 - 1) * w * 0.06;
     s.bias = decalBias(0, floor, 0, 26);
@@ -182,7 +235,7 @@ class Street {
     } else {
       faceS(s, cx + off - 7, cx + off + 7, yf, 0, 26, _door);
     }
-    _window(s, cx - w * 0.32 - 11, cx - w * 0.32 + 11, yf, 15, 31, level, candle, base, 0, floor);
+    if (!candle) _window(s, cx - w * 0.32 - 11, cx - w * 0.32 + 11, yf, 15, 31, level, 0, base, 0, floor);
     _window(s, cx + w * 0.32 - 11, cx + w * 0.32 + 11, yf, 15, 31, level, 0, base, 0, floor);
     if (floor < ht) {
       for (var k = -1; k <= 1; k++) {
@@ -320,7 +373,13 @@ class Street {
 
   // ── Power poles ───────────────────────────────────────────────────────────
 
-  void _pole(Scene3 s, double x, double level, int lampIndex) {
+  void _streetBulb(Scene3 s, double x, double level, int lampIndex) {
+    final l = lamps[lampIndex];
+    litAt(s, x, poleY + 30, _moon);
+    bulb(s, l[0], l[1], l[2], 3.4, level, _bulbOn, _bulbOff, _bulbHalo, 22);
+  }
+
+  void _pole(Scene3 s, double x, int lampIndex) {
     litAt(s, x, poleY + 30, _moon);
     s.cyl(x, poleY, 0, 4, 3, poleHigh, _wood, sides: 6, caps: false);
     s.box(x, poleY, poleHigh - 8, 3.5, 58, 3.5, _wood);
@@ -332,7 +391,6 @@ class Street {
     final l = lamps[lampIndex];
     s.ribbon(x, poleY, 108, l[0] - 4, l[1], 122, 1.8, _metal);
     s.box(l[0], l[1], 122, 12, 7, 2.5, _metal);
-    bulb(s, l[0], l[1], l[2], 3.4, level, _bulbOn, _bulbOff, _bulbHalo, 22);
   }
 
   static const double _trafoY = poleY + 4 + transformerDeep / 2;
@@ -448,10 +506,9 @@ class Street {
   void _mango(Scene3 s, List<double> t, int n, double time) {
     final x = t[0], y = t[1], r = t[2], h = t[3];
     litAt(s, x, y + 20, _moon);
-    s.cyl(x, y, 0, 6, 4, h + r * 0.2, _trunk, sides: 5, caps: false);
     // Three lumps of leaves that lean with the wind.
     final sway = math.sin(time * 0.8 + n * 1.9) * 2.2, sway2 = math.sin(time * 1.1 + n) * 1.6;
-    s.ball(x + sway, y, h + r * 0.5, r, r * 0.92, r * 0.6, _greens[n % 3], sides: 7, rings: 4);
+    s.ball(x + sway, y, h + r * 0.5, r, r * 0.92, r * 0.6, _greens[n % 3], sides: 7, rings: 3);
     s.ball(
       x + r * 0.5 + sway2,
       y - r * 0.28,
@@ -460,7 +517,7 @@ class Street {
       r * 0.6,
       r * 0.46,
       _greens[(n + 1) % 3],
-      sides: 6,
+      sides: 5,
       rings: 3,
     );
     s.ball(
@@ -471,7 +528,7 @@ class Street {
       r * 0.6,
       r * 0.44,
       _greens[(n + 2) % 3],
-      sides: 6,
+      sides: 5,
       rings: 3,
     );
   }

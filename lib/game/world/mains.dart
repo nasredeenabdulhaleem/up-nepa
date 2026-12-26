@@ -40,6 +40,9 @@ class Mains {
   /// how long its stutter can last. Together they are shorter than the wave.
   static const double lastStart = 0.6, stutter = 0.25;
 
+  /// How bright a bulb is when it first catches, and in the dip after.
+  static const double firstCatch = 0.75, dipLevel = 0.3;
+
   /// The brightness of one bulb. [power] is the mains light as the view
   /// gives it (0 at night, 1 when the light is on, stepping down as it
   /// fades); [order] is 0 to 1; [index] makes every bulb a little different.
@@ -49,13 +52,16 @@ class Mains {
       final u = phaseTime - (0.04 + (lastStart - 0.04) * order);
       if (u < 0) return 0;
       if (calm) return u >= stutter ? 1 : u / stutter;
-      // A starter that catches on the third try: on, off, half, dim, on.
+      // A starter that catches on the second try: up, one dip, on. One dip
+      // only, and never to black: a lamp must not flash more than three
+      // times a second.
       final seed = (index * 0.618034) % 1.0;
-      final a = 0.035, b = a + 0.045 + 0.03 * seed, c = b + 0.03, d = c + 0.02 + 0.04 * (1 - seed);
-      if (u < a) return 1;
-      if (u < b) return 0.05;
-      if (u < c) return 0.8;
-      if (u < d) return 0.2;
+      const rise = 0.05, hold = 0.09, back = 0.04;
+      final dip = hold + 0.08 + 0.04 * seed;
+      if (u < rise) return firstCatch * u / rise;
+      if (u < hold) return firstCatch;
+      if (u < dip) return dipLevel;
+      if (u < dip + back) return dipLevel + (1 - dipLevel) * (u - dip) / back;
       return 1;
     }
     // Four groups of bulbs: one group dies with every step of the fading.

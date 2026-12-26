@@ -19,6 +19,10 @@ class WarningsFx {
   static const Rect _markBar = Rect.fromLTRB(-3.2, -15, 3.2, 3);
   static const Rect _markDot = Rect.fromLTRB(-3.2, 7, 3.2, 13.4);
 
+  /// A warning circle at least this big counts as a heavy blow.
+  static const double _heavy = 60;
+  static const Color _dust = Color(0xFFB9AD98);
+
   /// How long the flash at the moment of impact lasts.
   static const double _flashTime = 0.24;
   static const int _maxFlashes = 8;
@@ -57,6 +61,16 @@ class WarningsFx {
         _flashLine[f] = _line[i];
         for (var k = 0; k < 5; k++) {
           _flashGeo[f * 5 + k] = _geo[i * 5 + k];
+        }
+        // A big circle is something heavy coming down (the boss's slam):
+        // the blow lands here, in this circle and nowhere else, so this is
+        // where the dust and the sparks fly.
+        final size = _geo[i * 5 + 4];
+        if (_line[i] == 0 && size >= _heavy) {
+          final x = _geo[i * 5], y = _geo[i * 5 + 1];
+          v.fx.burst(x, y, 3, 12, _dust,
+              speed: 150, up: 60, life: 0.6, size: 9, gravity: 60, drag: 3.2, glow: 0.3, spread: size * 0.8);
+          v.fx.burst(x, y, 5, 8, _yellow, speed: 170, up: 230, life: 0.45, size: 3.6, gravity: 620, spread: size * 0.5);
         }
       }
       _was[i] = t.active ? 1 : 0;
@@ -105,7 +119,8 @@ class WarningsFx {
         final at = Offset(_flashGeo[g], _flashGeo[g + 1]);
         canvas.drawCircle(at, size, _flashFill);
         _flashEdge.strokeWidth = 8 * (1 - u) + 1.5;
-        canvas.drawCircle(at, size * (1 + 0.3 * u), _flashEdge);
+        // The rim stays on the circle: what it marks is what was hit.
+        canvas.drawCircle(at, size * (1 + 0.06 * u), _flashEdge);
       }
     }
   }

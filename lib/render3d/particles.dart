@@ -8,7 +8,11 @@ import 'scene3.dart';
 /// confetti. They belong to the drawing only and never affect the rules.
 /// When the pool is full the oldest bit is reused.
 class Particles {
-  static const int max = 420;
+  static const int max = 520;
+
+  /// A bit bigger than this is a puff (smoke, dust) and is drawn rounder;
+  /// smaller ones are sparks and specks, for which a diamond does.
+  static const double _puff = 6.5;
 
   final Float32List _x = Float32List(max), _y = Float32List(max), _z = Float32List(max);
   final Float32List _vx = Float32List(max), _vy = Float32List(max), _vz = Float32List(max);
@@ -144,7 +148,8 @@ class Particles {
         final flip = math.cos(spin * life * 6.3 + i).abs();
         s.disc(_x[i], _y[i], _z[i], _size[i], Color(_color[i]), sides: 4, squash: 0.18 + 0.82 * flip);
       } else {
-        s.disc(_x[i], _y[i], _z[i], _size[i] * (0.5 + 0.5 * share), Color(_color[i]), sides: 6);
+        final size = _size[i];
+        s.disc(_x[i], _y[i], _z[i], size * (0.5 + 0.5 * share), Color(_color[i]), sides: size > _puff ? 6 : 4);
       }
     }
     s.resetMaterial();

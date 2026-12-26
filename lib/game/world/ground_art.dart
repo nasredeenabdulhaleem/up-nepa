@@ -57,6 +57,7 @@ class GroundArt {
     final r = math.Random(41);
     _outside(c, r);
     _yard(c, r);
+    _home(c, r);
     return recorder.endRecording();
   }
 
@@ -249,6 +250,43 @@ class GroundArt {
     for (final t in palms) {
       _blob(c, r, t[0] + 22, t[1] - 20, 30, 22, const Color(0x24080A20));
     }
+  }
+
+  // ── Our own house ─────────────────────────────────────────────────────────
+
+  /// The house the player defends is behind the camera. On a long phone the
+  /// strip of ground between the kerb and the house can be seen: its paved
+  /// verandah, the doormat, slippers left outside and a couple of pots.
+  void _home(Canvas c, math.Random r) {
+    const w = b.worldWidth, near = b.worldHeight + wallThick;
+    _rect(c, -wallThick, near, w + wallThick, near + 330, _apron);
+    _rect(c, -wallThick, near, w + wallThick, near + 7, const Color(0x400A0E28));
+    _stroke(_concreteDark, 2);
+    for (var x = 42.0; x < w; x += 76) {
+      c.drawLine(Offset(x, near), Offset(x, near + 330), _line);
+    }
+    c.drawLine(const Offset(-wallThick, near + 70), const Offset(w + wallThick, near + 70), _line);
+    // The step up to the front door, and the mat on it.
+    _rect(c, 150, near + 78, 390, near + 330, _concrete);
+    _rect(c, 150, near + 78, 390, near + 84, const Color(0xFFB4B2C2));
+    _rect(c, 226, near + 26, 314, near + 60, const Color(0xFF8A3A2E));
+    _stroke(const Color(0xFFD9A24A), 2.2);
+    c.drawRect(const Rect.fromLTRB(232, near + 31, 308, near + 55), _line);
+    c.drawLine(const Offset(246, near + 43), const Offset(294, near + 43), _line);
+    // Slippers kicked off beside it.
+    _oval(c, 336, near + 40, 5, 10, const Color(0xFF2F74B8));
+    _oval(c, 350, near + 45, 5, 10, const Color(0xFF2F74B8));
+    _oval(c, 186, near + 36, 4.5, 9, const Color(0xFFE56FA0));
+    _oval(c, 197, near + 31, 4.5, 9, const Color(0xFFE56FA0));
+    // Pots by the pillars, seen from above, and a damp patch under a tap.
+    for (final x in const [34.0, 506.0]) {
+      _oval(c, x + 5, near + 36, 19, 13, _shadow);
+      _oval(c, x, near + 32, 14, 12, const Color(0xFFB5603F));
+      _blob(c, r, x, near + 30, 13, 11, _grassDark);
+      _blob(c, r, x + 3, near + 27, 8, 7, _grass);
+    }
+    _blob(c, r, 446, near + 52, 30, 14, const Color(0x3320284E));
+    _blob(c, r, 96, near + 58, 24, 10, const Color(0x1A10142E));
   }
 
   // ── Inside the walls ──────────────────────────────────────────────────────

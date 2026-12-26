@@ -12,6 +12,8 @@ import '../balance.dart' as b;
 import '../boss/boss_bar.dart';
 import '../boss/boss_model.dart';
 import '../boss/boss_motion.dart';
+import '../fx/fx_math.dart' show TitleTiming;
+import '../fx/title_card.dart';
 import '../sim_view.dart';
 import 'view_layer.dart';
 
@@ -44,7 +46,13 @@ class BossLayer extends ViewLayer {
   static const Color _white = Color(0xFFFFFFFF);
 
   /// Drawing-only timings (seconds) and sizes (world units).
-  static const double _roarTime = 0.9, _spitTime = 0.34, _ringTime = 0.5, _ringReach = 250;
+  static const double _roarTime = 0.9, _spitTime = 0.34, _ringTime = 0.42;
+
+  /// How far the ring of dust-light round its feet runs when it lands. It
+  /// must not look like a shock wave that hurts across the yard: only the
+  /// warning circles hurt (they get their own flash and dust, see
+  /// `WarningsFx`), so the ring stays close to the boss.
+  static const double _ringReach = 96;
   static const double _lightRadius = 190;
 
   /// How far it leans back at rest, so its face looks up at the camera.
@@ -100,6 +108,30 @@ class BossLayer extends ViewLayer {
   /// The shock ring of a landing: its age, or -1.
   double _ring = -1, _ringX = 0, _ringY = 0;
 
+  /// 0 to 1: how much the player is hidden behind the boss right now. A
+  /// marker is drawn over the boss then (see [glow]).
+  double _hidden = 0;
+  static const Color _markBack = Color(0xB00B1030);
+  static const Color _markShirt = Color(0xFF3DDC97);
+  static const Color _markSkin = Color(0xFF8A5A3A);
+  static const Color _markHair = Color(0xFF1E1420);
+  static final Path _markArrow = Path()
+    ..moveTo(31, 0)
+    ..lineTo(22, -6)
+    ..lineTo(22, 6)
+    ..close();
+  static final RRect _markBody = RRect.fromRectAndRadius(
+    const Rect.fromLTRB(-7, -1, 7, 12),
+    const Radius.circular(4),
+  );
+
+  /// The player's chest, for the marker.
+  static const double _markHeight = 30;
+
+  static const Color _captionBack = Color(0xE00E1230);
+  RRect? _captionPill;
+  static const String _captionWords = 'THE TRANSFORMER DON BLOW!';
+
   /// Seconds since it was beaten (-1: not beaten), and since it burst (-1:
   /// not yet).
   double _death = -1, _boom = -1;
@@ -115,6 +147,7 @@ class BossLayer extends ViewLayer {
     _lean = _rest;
     _death = _boom = -1;
     _ring = -1;
+    _hidden = 0;
     _squash.reset();
     _bar.reset();
   }
@@ -211,6 +244,7 @@ class BossLayer extends ViewLayer {
     } else {
       _alive = _drawn = false;
       _share = 0;
+      _hidden = 0;
       _afterDefeat(dt, v);
     }
     _bar.update(dt, _share);
@@ -455,6 +489,22 @@ class BossLayer extends ViewLayer {
 
     _drawn = !(_entering && w < enterFallStart);
     _aura = aura;
+
+    // Is the player standing behind it, out of sight? It is tall: whatever
+    // is just beyond it is covered on the screen.
+    var behind = false;
+    if (_drawn && sim.py < gy) {
+      final cam = v.cam;
+      cam.project(sim.px, sim.py, _markHeight);
+      final mx = cam.sx, my = cam.sy;
+      cam.project(gx, gy, 0);
+      final half = 68 * cam.scaleAt(gx, gy, 0), foot = cam.sy;
+      if ((mx - cam.sx).abs() < half && my < foot) {
+        cam.project(gx, gy, z + BossModel.height * 0.92);
+        behind = my > cam.sy;
+      }
+    }
+    _hidden = approach(_hidden, behind ? 1 : 0, behind ? 16 : 10, dt);
     if (_entering && w < enterLand) {
       // Before it lands only its shadow tells: growing, in a nervous light.
       final k = (w / enterFallStart).clamp(0.0, 1.0);
@@ -667,7 +717,7 @@ class BossLayer extends ViewLayer {
       _add.shader = null;
     }
     if (_ring >= 0) {
-      // The shock of a landing runs out across the yard.
+      // The shock of a landing: a short ring round its feet.
       final t = _ring / _ringTime, out = 1 - (1 - t) * (1 - t);
       final c = Offset(_ringX, _ringY + 8);
       v.stroke
@@ -677,7 +727,7 @@ class BossLayer extends ViewLayer {
       v.stroke
         ..color = Color.fromRGBO(255, 122, 58, 0.7 * (1 - t))
         ..strokeWidth = 5;
-      canvas.drawCircle(c, 40 + (_ringReach * 0.7 - 40) * out, v.stroke);
+      canvas.drawCircle(c, 40 + (_ringReach * 0.8 - 40) * out, v.stroke);
     }
   }
 
@@ -784,6 +834,37 @@ class BossLayer extends ViewLayer {
       cam.project(_gx, _gy, z);
       _bloom(canvas, cam.sx, cam.sy, (60 + 50 * _charge) * cam.scaleAt(_gx, _gy, z), _auras[3], _charge);
     }
+    if (_alive && _hidden > 0.05) _drawMarker(canvas, v);
+  }
+
+  /// The player is behind the boss and cannot be seen: a badge over the
+  /// boss shows where they are and which way the torch points.
+  void _drawMarker(Canvas canvas, SimView v) {
+    final sim = v.sim;
+    final cam = v.cam;
+    cam.project(sim.px, sim.py, _markHeight);
+    final beat = v.settings.calm ? 0.0 : math.sin(_t * 7);
+    canvas.save();
+    canvas.translate(cam.sx, cam.sy);
+    canvas.scale(_hidden * (1 + 0.05 * beat));
+    v.fill.color = _markBack;
+    canvas.drawCircle(Offset.zero, 20, v.fill);
+    v.stroke
+      ..color = warmYellow
+      ..strokeWidth = 3;
+    canvas.drawCircle(Offset.zero, 20, v.stroke);
+    // A little picture of the player.
+    v.fill.color = _markShirt;
+    canvas.drawRRect(_markBody, v.fill);
+    v.fill.color = _markSkin;
+    canvas.drawCircle(const Offset(0, -6), 6, v.fill);
+    v.fill.color = _markHair;
+    canvas.drawArc(const Rect.fromLTRB(-6.5, -13, 6.5, 0), math.pi, math.pi, true, v.fill);
+    // The way the torch points, as it looks on the screen.
+    canvas.rotate(math.atan2(math.sin(sim.aim) * 0.85, math.cos(sim.aim)));
+    v.fill.color = warmYellow;
+    canvas.drawPath(_markArrow, v.fill);
+    canvas.restore();
   }
 
   void _bloom(Canvas canvas, double x, double y, double radius, ui.Shader shader, double strength) {
@@ -827,8 +908,39 @@ class BossLayer extends ViewLayer {
       _at.setValues(b.worldWidth / 2, 606);
       v.smallText.render(canvas, 'No light until it falls.', _at, anchor: Anchor.center);
     } else if (sim.hugeUpNepa && (sim.phase == Phase.wave || (sim.phase == Phase.bright && sim.phaseTime < 1.7))) {
-      _at.setValues(b.worldWidth / 2, 326);
-      v.hudText.render(canvas, 'THE TRANSFORMER DON BLOW!', _at, anchor: Anchor.center);
+      // One line under the big title, on a dark pill so that it reads over
+      // the rays of light. It waits until the title's letters have landed
+      // and follows the title when that moves up.
+      final t = sim.phase == Phase.wave ? sim.phaseTime : b.waveTime + sim.phaseTime;
+      final show = ramp(t, _captionAt, _captionAt + 0.18);
+      if (show <= 0) return;
+      final rise = TitleTiming.rise(t);
+      final y = TitleCard.centreY(t, huge: true) + 86 - 30 * rise;
+      var pill = _captionPill;
+      if (pill == null) {
+        final half = v.hudText.getLineMetrics(_captionWords).width / 2 + 18;
+        pill = _captionPill = RRect.fromRectAndRadius(
+          Rect.fromLTRB(-half, -19, half, 19),
+          const Radius.circular(19),
+        );
+      }
+      canvas.save();
+      canvas.translate(b.worldWidth / 2, y);
+      canvas.scale((0.6 + 0.4 * show) * (1 - 0.12 * rise));
+      v.fill.color = _captionBack;
+      canvas.drawRRect(pill, v.fill);
+      v.stroke
+        ..color = warmYellow
+        ..strokeWidth = 2;
+      canvas.drawRRect(pill, v.stroke);
+      _at.setValues(0, 0);
+      v.hudText.render(canvas, _captionWords, _at, anchor: Anchor.center);
+      canvas.restore();
     }
   }
+
+  /// When the line under the huge title appears, in seconds after the wave
+  /// began: once the last letter has popped in.
+  static const double _captionAt =
+      TitleTiming.firstAt + TitleTiming.gap * (TitleTiming.letters - 1) + TitleTiming.popTime * 0.6;
 }

@@ -152,9 +152,26 @@ class EnemyTracker {
   final List<EnemyVis> vis = List.generate(b.maxEnemies, EnemyVis.new);
   final math.Random _random = math.Random(11);
 
+  // The night and the phase at the last update, to notice a new run or a
+  // skipped night however long the frame was.
+  int _night = -1;
+  Phase _phase = Phase.ready;
+
+  /// Forget every enemy without any ceremony: a new night or a new run has
+  /// begun, and whatever was still here was taken away, not destroyed.
+  void clear() {
+    for (final v in vis) {
+      v.active = false;
+    }
+  }
+
   /// Catch up with the rules. [onGone] is told about every enemy that left
   /// since the last call, while its record still holds its last moment.
   void update(GameSim sim, double dt, void Function(EnemyVis v, Gone how) onGone) {
+    final restarted = (_phase == Phase.gameOver || _phase == Phase.ready) && sim.phase != _phase;
+    if (sim.night != _night || restarted) clear();
+    _night = sim.night;
+    _phase = sim.phase;
     final enemies = sim.enemies;
     for (var i = 0; i < enemies.length && i < vis.length; i++) {
       final e = enemies[i];
