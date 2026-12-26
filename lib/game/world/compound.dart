@@ -74,14 +74,23 @@ class Compound {
   static const Color _bulbOn = Color(0xFFFFF3C4);
   static const Color _bulbHalo = Color(0x99FFD45A);
 
+  /// Everything here that never moves, recorded once (see [Mesh3]).
+  final Mesh3 _still = Mesh3();
+
   void build(Scene3 s, SimView v, Mains m, double gust) {
-    _walls(s);
-    _gateModel(s);
-    _tankModel(s);
+    if (!s.replay(_still)) {
+      s.record(_still);
+      _walls(s);
+      _gateModel(s);
+      _tankModel(s);
+      _keke(s);
+      _seats(s);
+      _potsAndBuckets(s);
+      s.endRecord();
+      s.replay(_still);
+    }
     _washing(s, v.time, gust);
-    _keke(s);
-    _seats(s);
-    _potsAndBuckets(s, v.time);
+    _plants(s, v.time);
     _smallLamps(s, v.time);
     _mainsLamps(s, m, v.time);
     _festoonModel(s, m, v.time, v.settings.calm);
@@ -236,7 +245,10 @@ class Compound {
 
   // ── Washing line ──────────────────────────────────────────────────────────
 
-  static const double _lineAx = 2, _lineAy = 215, _lineBx = 198, _lineBy = -4, _lineZ = 71, _lineSag = 9;
+  // The line runs from the far wall to the left wall across the corner by
+  // the tank. All of it stays behind the play line (y 84): washing must
+  // never hang in front of the place where enemies climb in.
+  static const double _lineAx = 2, _lineAy = 76, _lineBx = 206, _lineBy = -4, _lineZ = 71, _lineSag = 8;
 
   // Each: place along the line 0..1, width, drop, kind (0 wrapper, 1 shirt,
   // 2 shorts, 3 small things), colour, second colour.
@@ -269,7 +281,7 @@ class Compound {
     final breeze = math.sin(time * 0.9) * 0.8;
 
     // Two short sticks hold the line above the walls.
-    litAt(s, 40, 150, 0.06);
+    litAt(s, 60, 60, 0.06);
     s.ribbon(_lineAx, _lineAy, wallHigh, _lineAx, _lineAy, _lineZ + 1, 2, _wood);
     s.ribbon(_lineBx, _lineBy, wallHigh, _lineBx, _lineBy, _lineZ + 1, 2, _wood);
     const parts = 7;
@@ -301,7 +313,7 @@ class Compound {
           gust * (7 + math.sin(time * 13 + t * 9) * 3.5);
       final mx = nx * swing * 0.35, my = ny * swing * 0.35;
       final ex = nx * swing, ey = ny * swing;
-      litAt(s, cx + 18, cy + 18, 0.08);
+      litAt(s, cx + 12, cy + 14, 0.08);
       final ax = cx - ux * half, ay = cy - uy * half, bx = cx + ux * half, by = cy + uy * half;
       final zm = z - drop * 0.5, zb = z - drop;
       if (kind == 2) {
@@ -505,12 +517,12 @@ class Compound {
     Color(0xFFDCE8F5),
   ];
 
-  void _potsAndBuckets(Scene3 s, double time) {
+  /// What grows in the pots: it sways, so it is built every frame.
+  void _plants(Scene3 s, double time) {
     for (var n = 0; n < _pots.length; n++) {
       final p = _pots[n];
-      final x = p[0], y = p[1], r = p[2], h = p[3];
+      final x = p[0], y = p[1], h = p[3];
       litAt(s, x, y + 10);
-      s.cyl(x, y, 0, r * 0.72, r, h, _potColours[p[5].toInt()], sides: 6, top: _soil);
       final sway = math.sin(time * 1.3 + n * 1.7) * 1.2;
       switch (p[4].toInt()) {
         case 0:
@@ -569,6 +581,13 @@ class Compound {
           }
           s.bias = 0;
       }
+    }
+  }
+
+  void _potsAndBuckets(Scene3 s) {
+    for (final p in _pots) {
+      litAt(s, p[0], p[1] + 10);
+      s.cyl(p[0], p[1], 0, p[2] * 0.72, p[2], p[3], _potColours[p[5].toInt()], sides: 6, top: _soil);
     }
     for (final k in _buckets) {
       litAt(s, k[0], k[1] + 8);

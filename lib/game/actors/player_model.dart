@@ -25,7 +25,7 @@ const Color _star = Color(0xFFFFE96B);
 
 class PlayerModel {
   /// The player is never darker than this, so they can always be found.
-  static const double minLight = 0.55;
+  static const double minLight = 0.62;
 
   /// World units covered by one full swing of both legs.
   static const double _stride = 62;
@@ -126,7 +126,8 @@ class PlayerModel {
 
     s
       ..push()
-      ..translate(x, y, air * up);
+      ..translate(x, y, air * up)
+      ..scale(actorScale);
     if (runNow > 0.05) {
       // Lean into the run.
       final dir = math.atan2(vy, vx);
@@ -176,11 +177,11 @@ class PlayerModel {
     s.ball(hx, hy, hz, 8.6, 8.6, 8.6, _skin);
     s.ball(hx - 1.8, hy, hz + 3.4, 8.9, 9.4, 7, _hair, sides: 8, rings: 4);
     s.bias = -3;
-    s.disc(hx + 7.7, hy + 3.2, hz - 0.6, 2.2, _eyeWhite, sides: 5, squash: down > 0.5 ? 0.5 : 1);
-    s.disc(hx + 7.7, hy - 3.2, hz - 0.6, 2.2, _eyeWhite, sides: 5, squash: down > 0.5 ? 0.5 : 1);
+    s.disc(hx + 7.7, hy + 3.2, hz - 0.6, 2.6, _eyeWhite, sides: 5, squash: down > 0.5 ? 0.5 : 1);
+    s.disc(hx + 7.7, hy - 3.2, hz - 0.6, 2.6, _eyeWhite, sides: 5, squash: down > 0.5 ? 0.5 : 1);
     s.bias = -3.5;
-    s.disc(hx + 8.3, hy + 3.2, hz - 0.7, 1.1, _eyeDark, sides: 4);
-    s.disc(hx + 8.3, hy - 3.2, hz - 0.7, 1.1, _eyeDark, sides: 4);
+    s.disc(hx + 8.3, hy + 3.2, hz - 0.7, 1.3, _eyeDark, sides: 4);
+    s.disc(hx + 8.3, hy - 3.2, hz - 0.7, 1.3, _eyeDark, sides: 4);
     s.bias = 0;
 
     // The free arm: swings against the legs, flung up for joy.
@@ -217,6 +218,7 @@ class PlayerModel {
       s
         ..push()
         ..translate(x, y, 0)
+        ..scale(actorScale)
         ..rotateZ(sim.aim)
         ..translate(13, -15, 2.6);
       _torch(s, 0, 0, 0);
@@ -227,7 +229,14 @@ class PlayerModel {
       s.glow = 1;
       for (var k = 0; k < 3; k++) {
         final a = time * 5 + k * 2.094;
-        s.disc(x + math.cos(a) * 11, y + math.sin(a) * 11, hz + 13 + 2 * math.sin(a * 2), 3, _star, sides: 4);
+        s.disc(
+          x + math.cos(a) * 13,
+          y + math.sin(a) * 13,
+          (hz + 13) * actorScale + 2 * math.sin(a * 2),
+          3.4,
+          _star,
+          sides: 4,
+        );
       }
     }
     s.resetMaterial();
@@ -243,8 +252,8 @@ class PlayerModel {
     s.cyl(0, 0, 4.5, 2.4, 4.5, 4.5, _torchHead, sides: 6);
     final glow = s.glow;
     s.glow = 1;
-    s.disc(0, 0, 9.2, 3.9, _lens, sides: 8);
-    s.disc(0, 0, 9.4, 9 + 4 * kick, _lensGlow, edge: _lensClear, sides: 8);
+    s.disc(0, 0, 9.2, 3.9 * actorScale, _lens, sides: 8);
+    s.disc(0, 0, 9.4, (9 + 4 * kick) * actorScale, _lensGlow, edge: _lensClear, sides: 8);
     s.glow = glow;
     s.pop();
   }

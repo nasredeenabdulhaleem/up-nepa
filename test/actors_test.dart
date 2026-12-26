@@ -103,6 +103,37 @@ void main() {
       expect(tracker.vis.any((v) => v.active), isFalse);
     });
 
+    test('a new night or a new run never counts leftovers as killed, however late the frame', () {
+      final sim = _night();
+      final tracker = EnemyTracker();
+      for (var i = 0; i < 6; i++) {
+        sim.enemyRules.spawnKind(sim, EnemyKind.shade, x: 100 + i * 50, y: 400, ignoreCap: true);
+      }
+      tracker.update(sim, _dt, (v, how) {});
+      expect(tracker.vis.where((v) => v.active).length, 6);
+      // A skipped night, seen only after a long frame (well past the first
+      // tenth of a second of the new night).
+      sim.debugSkipToNight(3);
+      sim.enemyRules.spawnRate = 0;
+      for (var i = 0; i < 30; i++) {
+        sim.step(b.fixedStep, SimInput());
+      }
+      final seen = <Gone>[];
+      tracker.update(sim, 0.1, (v, how) => seen.add(how));
+      expect(seen, isEmpty);
+      expect(tracker.vis.where((v) => v.active), isEmpty);
+
+      // The same for a run that is lost and started again.
+      for (var i = 0; i < 6; i++) {
+        sim.enemyRules.spawnKind(sim, EnemyKind.shade, x: 100 + i * 50, y: 400, ignoreCap: true);
+      }
+      tracker.update(sim, _dt, (v, how) => seen.add(how));
+      tracker.clear();
+      tracker.update(sim, _dt, (v, how) => seen.add(how));
+      expect(seen, isEmpty);
+      expect(tracker.vis.where((v) => v.active).length, 6);
+    });
+
     test('a new run clears the compound without any fuss', () {
       final sim = _night();
       final tracker = EnemyTracker();
@@ -235,6 +266,83 @@ void main() {
         models.draw(scene, v);
         expect(scene.triangles, inInclusiveRange(8, 24));
       }
+    });
+
+    test('every kind stays near 90 triangles in its busiest state, so any mix fits', () {
+      const most = {
+        EnemyKind.shade: 80,
+        EnemyKind.smallShade: 70,
+        EnemyKind.mosquito: 24,
+        EnemyKind.creeper: 86,
+        EnemyKind.bigShade: 104,
+        EnemyKind.wireSnake: 104,
+      };
+      for (final kind in most.keys) {
+        final sim = _night();
+        final tracker = EnemyTracker();
+        var worst = 0;
+        for (final at in const [
+          [100.0, 300.0],
+          [270.0, 500.0],
+          [450.0, 800.0],
+          [270.0, 150.0],
+        ]) {
+          final v = make(sim, tracker, kind, at[0], at[1]);
+          for (var i = 0; i < 30; i++) {
+            tracker.update(sim, _dt, (v, how) {});
+          }
+          // Dazed, caught in the beam, and in each of its states.
+          v
+            ..stagger = 0.5
+            ..suffer = 1;
+          for (var state = 0; state < 4; state++) {
+            v.state = state;
+            for (var f = 0; f < 10; f++) {
+              scene.begin();
+              models.time = f * 0.37;
+              models.draw(scene, v);
+              worst = math.max(worst, scene.triangles);
+            }
+          }
+        }
+        expect(worst, lessThanOrEqualTo(most[kind]!), reason: '$kind');
+        expect(worst, greaterThan(7), reason: '$kind');
+      }
+      // The most the rules can ever put in the yard: a pool full of Shades
+      // with the few big ones the spawn limits allow.
+      expect(42 * most[EnemyKind.shade]! + 3 * most[EnemyKind.bigShade]! + 3 * most[EnemyKind.wireSnake]!,
+          lessThanOrEqualTo(4300));
+    });
+
+    test('an enemy in the torch beam is drawn clearly brighter than one in the dark', () {
+      final sim = _night();
+      final tracker = EnemyTracker();
+      final lights = Lights()..dark = b.darkness;
+      final lit = Scene3(Camera3(), lights);
+      final v = make(sim, tracker, EnemyKind.shade, 270, 300);
+      for (var i = 0; i < 30; i++) {
+        tracker.update(sim, _dt, (v, how) {});
+      }
+      double brightness() {
+        var sum = 0;
+        final colours = lit.debugColors;
+        for (final c in colours) {
+          sum += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
+        }
+        return sum / colours.length;
+      }
+
+      models
+        ..torchX = 270
+        ..torchY = 600;
+      v.suffer = 0;
+      lit.begin();
+      models.draw(lit, v);
+      final unlit = brightness();
+      v.suffer = 1;
+      lit.begin();
+      models.draw(lit, v);
+      expect(brightness(), greaterThan(unlit + 90));
     });
 
     test('a full compound of ordinary enemies stays inside 4,300', () {

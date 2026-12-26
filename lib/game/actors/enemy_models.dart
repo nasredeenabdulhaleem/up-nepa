@@ -20,22 +20,24 @@ const Color _sparkYellow = Color(0xFFFFE96B);
 const Color _sparkGlow = Color(0x77FFE96B);
 const Color _sparkClear = Color(0x00FFE96B);
 
-const Color _shadeBody = Color(0xFF2B1960);
-const Color _shadeTrim = Color(0xFF7B4DFF);
-const Color _bigBody = Color(0xFF241452);
-const Color _bigLump = Color(0xFF3B2585);
+const Color _shadeBody = Color(0xFF6240D8);
+const Color _shadeTrim = Color(0xFFC2A2FF);
+const Color _bigBody = Color(0xFF5232BC);
+const Color _bigLump = Color(0xFF8A66F0);
 
-const Color _mosquitoBody = Color(0xFF173A2A);
+const Color _mosquitoBody = Color(0xFF2E7A52);
 const Color _mosquitoWing = Color(0xFFBFEFD0);
 const Color _mosquitoEye = Color(0xFFFF9A7A);
 
 const Color _creeperStone = Color(0xFF9AA3C7);
 const Color _creeperStoneLeg = Color(0xFF79829F);
 const Color _creeperStoneSpike = Color(0xFFE8ECFF);
-const Color _creeperDark = Color(0xFF3A0E22);
-const Color _creeperLeg = Color(0xFF5C1830);
-const Color _creeperSpike = Color(0xFF9A2444);
+const Color _creeperDark = Color(0xFF6A1838);
+const Color _creeperLeg = Color(0xFF8A2444);
+const Color _creeperSpike = Color(0xFFD03A60);
 const Color _creeperTell = Color(0xFFFF9A3D);
+const Color _creeperTellGlow = Color(0x88FF9A3D);
+const Color _creeperTellClear = Color(0x00FF9A3D);
 const Color _creeperRush = Color(0xFFFF3D5A);
 const Color _creeperRushGlow = Color(0x77FF3D5A);
 const Color _creeperRushClear = Color(0x00FF3D5A);
@@ -44,6 +46,9 @@ const Color _snakeBody = Color(0xFFE08A2E);
 const Color _snakeDark = Color(0xFF4A2A10);
 const Color _snakePlug = Color(0xFF3C3550);
 const Color _snakeMetal = Color(0xFFE8ECFF);
+
+/// The bright edge round a Shade caught in the torch beam.
+const Color _rim = Color(0xFFF6EDFF);
 
 /// Draws one enemy from its [EnemyVis]. Holds no state of its own apart from
 /// the clock, so it can also draw ghosts (copies of enemies that just left).
@@ -65,15 +70,36 @@ class EnemyModels {
   // How lit this enemy is, 0 to 1.
   double _light = 1;
 
+  /// Where the torch is. An enemy in its beam is lit from that side.
+  double torchX = 0, torchY = 0;
+
+  // The size the current pose is drawn at. Spots and strips that face the
+  // camera do not grow with the pose by themselves: they use this.
+  double _k = 1;
+
   void draw(Scene3 s, EnemyVis v) {
-    _light = s.lights.at(v.x, v.y);
-    final hidden = s.lights.dark * (1 - _light);
+    // What the rules count as caught in the beam (its edge is enough) looks
+    // caught, even when the middle of the enemy is still outside the cone.
+    _light = math.max(s.lights.at(v.x, v.y), 0.85 * v.suffer);
+    final dark = s.lights.dark;
+    final hidden = dark * (1 - _light);
     _whiteNow = v.flash > 0 ? (calm ? 0.6 : 1.0) : _silhouette * hidden;
     s
       ..resetMaterial()
       ..lightFixed(math.max(_minLight, _light))
       ..white = _whiteNow
       ..alpha = v.alpha;
+    if (dark > 0 && v.suffer > 0.02) {
+      // Caught in the beam: the side towards the torch blazes, the far side
+      // falls into shadow, and the whole shape shows.
+      final dx = torchX - v.x, dy = torchY - v.y;
+      final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
+      s
+        ..spotX = dx / d * 0.8
+        ..spotY = dy / d * 0.8
+        ..spotZ = 0.6
+        ..spot = 0.62 * v.suffer * dark;
+    }
     switch (v.kind) {
       case EnemyKind.boss:
         break;
@@ -123,8 +149,27 @@ class EnemyModels {
         ..translate(math.sin(time * 41 + v.seed) * 0.7 * suffer, 0, 0)
         ..rotateY(-0.3 * suffer);
     }
-    final g = v.grow * size * (1 - 0.1 * suffer);
+    final g = v.grow * size * actorScale * (1 - 0.1 * suffer);
+    _k = g;
     s.scale(g * (1 - 0.22 * v.squash), g * (1 - 0.22 * v.squash), g * (1 + 0.42 * v.squash));
+  }
+
+  /// A bright edge all round a body of radius [r] whose middle is at height
+  /// [z] in the current pose, while the torch beam is on it.
+  void _rimLight(Scene3 s, EnemyVis v, double z, double r) {
+    if (v.suffer <= 0.05 || s.lights.dark <= 0) return;
+    s
+      ..glow = 1
+      ..white = 0
+      ..alpha = v.alpha * v.suffer * (calm ? 0.7 : 0.9)
+      // Behind the body, so that only its edge shows.
+      ..bias = r * _k * 1.6;
+    s.disc(0, 0, z, r * _k * 1.17, _rim, sides: 10);
+    s
+      ..glow = 0
+      ..white = _whiteNow
+      ..alpha = v.alpha
+      ..bias = 0;
   }
 
   /// A pair of glowing eyes at (x, ±y, z) in the current pose. They blink,
@@ -134,12 +179,12 @@ class EnemyModels {
     if (v.suffer > 0.3) lid = math.min(lid, 0.42);
     if (v.stagger > 0) lid = math.min(lid, 0.5);
     if (v.blink > 0) lid = 0.12;
-    final size = v.flee > 0 ? r * 1.3 : r;
+    final size = (v.flee > 0 ? r * 1.3 : r) * actorScale;
     s
       ..glow = 1
       ..bias = -v.radius * 0.6;
-    s.disc(x, y, z, size, color, sides: 6, squash: lid);
-    s.disc(x, -y, z, size, color, sides: 6, squash: lid);
+    s.disc(x, y, z, size, color, sides: 5, squash: lid);
+    s.disc(x, -y, z, size, color, sides: 5, squash: lid);
     s
       ..glow = 0
       ..bias = 0;
@@ -152,10 +197,10 @@ class EnemyModels {
     for (var k = 0; k < 3; k++) {
       final a = time * 7 + k * 2.094 + v.seed;
       s.disc(
-        v.x + math.cos(a) * v.radius * 0.8,
-        v.y + v.offY + math.sin(a) * v.radius * 0.8,
-        v.lift + z + 2 * math.sin(a * 2),
-        3,
+        v.x + math.cos(a) * v.radius * 0.9,
+        v.y + v.offY + math.sin(a) * v.radius * 0.9,
+        v.lift + z * actorScale + 2 * math.sin(a * 2),
+        3.4,
         _sparkYellow,
         sides: 4,
       );
@@ -174,7 +219,8 @@ class EnemyModels {
     final hover = 3 + 2.2 * pulse;
     _pose(s, v, v.radius / 14.5, 0.0042);
     s.scale(1 - 0.06 * pulse, 1 - 0.06 * pulse, 1 + 0.1 * pulse);
-    s.ball(0, 0, hover + 14, 14.5, 14.5, 15, _shadeBody);
+    _rimLight(s, v, hover + 14, 14.8);
+    s.ball(0, 0, hover + 14, 14.5, 14.5, 15, _shadeBody, sides: 8, rings: 4);
 
     // The wisp, wagging.
     s
@@ -207,7 +253,7 @@ class EnemyModels {
     if (_light > 0.3 && !small) {
       // A mouth, wide open when the light hurts.
       s.bias = -6;
-      s.disc(13.6, 0, hover + 9.5, v.suffer > 0.3 ? 3.6 : 2.2, _mouth, sides: 5, squash: 0.7);
+      s.disc(13.6, 0, hover + 9.5, (v.suffer > 0.3 ? 3.6 : 2.2) * _k, _mouth, sides: 5, squash: 0.7);
       s.bias = 0;
     }
     s.pop();
@@ -225,13 +271,14 @@ class EnemyModels {
     s
       ..rotateX(0.07 * math.sin(t * 0.7))
       ..scale(1 + 0.07 * wob, 1 - 0.05 * wob, 1 - 0.08 * wob);
-    s.ball(0, 0, 24, 27, 27, 25, _bigBody, sides: 10, rings: 6);
+    _rimLight(s, v, 24, 27);
+    s.ball(0, 0, 24, 27, 27, 25, _bigBody, sides: 8, rings: 4);
 
     // The little ones inside, pushing to get out.
     final a = 8.5 + 1.6 * math.sin(t * 1.7), c = 8.5 + 1.6 * math.sin(t * 1.3 + 2), d = 8 + 1.6 * math.sin(t * 2.1 + 4);
-    s.ball(-9, 15, 39, a, a, a, _bigLump, sides: 6, rings: 3);
-    s.ball(-13, -12, 36, c, c, c, _bigLump, sides: 6, rings: 3);
-    s.ball(3, -2, 47, d, d, d, _bigLump, sides: 6, rings: 3);
+    s.ball(-9, 15, 39, a, a, a, _bigLump, sides: 4, rings: 3);
+    s.ball(-13, -12, 36, c, c, c, _bigLump, sides: 4, rings: 3);
+    s.ball(3, -2, 47, d, d, d, _bigLump, sides: 4, rings: 3);
 
     for (var side = -1; side <= 1; side += 2) {
       s
@@ -247,10 +294,10 @@ class EnemyModels {
     _eyePair(s, v, 22.5, 9.5, 31, 5.6, _eyes);
     s.bias = -v.radius * 0.7;
     if (v.blink <= 0) {
-      s.disc(23.8, 9.5, 31, 2.3, _pupil, sides: 5);
-      s.disc(23.8, -9.5, 31, 2.3, _pupil, sides: 5);
+      s.disc(23.8, 9.5, 31, 2.3 * actorScale, _pupil, sides: 4);
+      s.disc(23.8, -9.5, 31, 2.3 * actorScale, _pupil, sides: 4);
     }
-    s.disc(26, 0, 17, v.suffer > 0.3 ? 8 : 6.5, _mouth, sides: 6, squash: v.suffer > 0.3 ? 0.8 : 0.45);
+    s.disc(26, 0, 17, (v.suffer > 0.3 ? 8 : 6.5) * _k, _mouth, sides: 6, squash: v.suffer > 0.3 ? 0.8 : 0.45);
     s.bias = 0;
     s.pop();
     _stars(s, v, v.radius * 2.05);
@@ -269,7 +316,7 @@ class EnemyModels {
       // A dazed one spins.
       ..rotateZ(dazed ? time * 14 + v.seed : v.face)
       ..rotateY(0.25)
-      ..scale(v.grow * v.radius / 7 * (1 + 0.3 * v.squash));
+      ..scale(v.grow * v.radius / 7 * actorScale * (1 + 0.3 * v.squash));
     s.ball(0, 0, 0, 6.5, 2.8, 2.8, _mosquitoBody, sides: 4, rings: 2);
     s.ribbon(5.5, 0, -0.5, 11.5, 0, -2.5, 1.1, _mosquitoBody);
     s.ribbon(-1, 1, -2, -3.5, 3.5, -7, 0.9, _mosquitoBody);
@@ -279,8 +326,8 @@ class EnemyModels {
     final wy = 1 + 9.5 * math.cos(flap), wz = 2 + 9.5 * math.sin(flap);
     s
       ..twoSided = true
-      ..glow = 0.3
-      ..alpha = v.alpha * 0.75;
+      ..glow = 0.42
+      ..alpha = v.alpha * 0.8;
     s.tri(1.5, 1, 2, -3, 1, 2, -1.5, wy, wz, _mosquitoWing);
     s.tri(1.5, -1, 2, -3, -1, 2, -1.5, -wy, wz, _mosquitoWing);
     s
@@ -288,8 +335,9 @@ class EnemyModels {
       ..alpha = v.alpha
       ..glow = 1
       ..bias = -4;
-    s.disc(5, 1.8, 1.3, 1.6, _mosquitoEye, sides: 4);
-    s.disc(5, -1.8, 1.3, 1.6, _mosquitoEye, sides: 4);
+    // Two hot pink points: in the dark they are all there is to see of it.
+    s.disc(5, 2.1, 1.3, 2.5, _mosquitoEye, sides: 4);
+    s.disc(5, -2.1, 1.3, 2.5, _mosquitoEye, sides: 4);
     s
       ..glow = 0
       ..bias = 0;
@@ -326,7 +374,7 @@ class EnemyModels {
     final bob = rush ? 1.2 * math.sin(step * 2) * moving : 0.0;
     final low = frozen ? -1.5 : bob;
 
-    s.ball(0, 0, 7 + low, 13, 10.5, 6.5, body, sides: 8, rings: 4);
+    s.ball(0, 0, 7 + low, 13, 10.5, 6.5, body, sides: 7, rings: 3);
     s.cyl(-6.5, 0, 11 + low, 2.6, 0, 5, spike, sides: 4, caps: false);
     s.cyl(0, 0, 12 + low, 3, 0, 7.5, spike, sides: 4, caps: false);
     s.cyl(6.5, 0, 11 + low, 2.6, 0, 5, spike, sides: 4, caps: false);
@@ -354,13 +402,22 @@ class EnemyModels {
       // Orange and flickering while it winds up, red when it comes.
       final flicker = tell && !calm && math.sin(time * 40) > 0;
       final eye = tell && !flicker ? _creeperTell : _creeperRush;
-      if (rush) {
-        s
-          ..glow = 1
-          ..bias = -4;
-        s.disc(9.5, 0, 11 + low, 9, _creeperRushGlow, edge: _creeperRushClear, sides: 6);
-      }
-      _eyePair(s, v, 9.5, 4.6, 11 + low, 2.9, eye);
+      // A glow round the eyes that swells as it winds up and burns red as
+      // it comes: the warning must carry across a dark yard.
+      final wind = tell ? 1 - (v.timer / b.creeperTellTime).clamp(0.0, 1.0) : 1.0;
+      s
+        ..glow = 1
+        ..bias = -4;
+      s.disc(
+        9.5,
+        0,
+        11 + low,
+        rush ? 11.5 : 7 + 7 * wind,
+        rush ? _creeperRushGlow : _creeperTellGlow,
+        edge: rush ? _creeperRushClear : _creeperTellClear,
+        sides: 6,
+      );
+      _eyePair(s, v, 9.5, 4.6, 11 + low, rush ? 3.2 : 2.9 + 1.1 * wind, eye);
     }
     s.pop();
 
@@ -408,7 +465,8 @@ class EnemyModels {
     final rate = panic ? 22.0 : (rest ? 3.0 : 9.0);
     final rear = warn ? math.min(1.0, v.stateAge * 5) : 0.0;
     final grow = warn ? 1 - (v.timer / b.snakeWarnTime).clamp(0.0, 1.0) : 0.0;
-    final size = v.grow * v.radius / 12;
+    final size = v.grow * v.radius / 12 * actorScale;
+    _k = size;
     final offY = v.offY;
     final wave = time * rate + v.seed;
 
@@ -434,7 +492,9 @@ class EnemyModels {
         ..translate((px + jx) / 2, (py + jy) / 2, (pz + jz) / 2)
         ..rotateZ(math.atan2(dy, dx))
         ..rotateY(-math.atan2(dz, flat));
-      s.box(0, 0, 0, math.sqrt(flat * flat + dz * dz) + 1.5, w, w * 0.85, i.isOdd ? _snakeBody : _snakeDark);
+      // The ends of a length of cable are hidden inside its neighbours.
+      final long = math.sqrt(flat * flat + dz * dz) + 1.5;
+      s.box(0, 0, 0, long, w, w * 0.85, i.isOdd ? _snakeBody : _snakeDark, ends: false);
       s.pop();
       if (i == EnemyTracker.joints - 1) {
         // The frayed end of the cable.
@@ -476,8 +536,8 @@ class EnemyModels {
     s.box(1, 0, 0, 13, 10.5, 8, _snakePlug);
     s.box(-6.5, 0, 0, 3, 8, 6.5, _snakeBody);
     s.glow = 0.35;
-    s.box(10.5, 2.7, 0, 7, 1.7, 3.2, _snakeMetal);
-    s.box(10.5, -2.7, 0, 7, 1.7, 3.2, _snakeMetal);
+    s.ribbon(7, 2.7, 0, 14, 2.7, 0, 2.6 * size, _snakeMetal);
+    s.ribbon(7, -2.7, 0, 14, -2.7, 0, 2.6 * size, _snakeMetal);
     s
       ..glow = 0
       ..white = _whiteNow;
@@ -491,8 +551,8 @@ class EnemyModels {
       s
         ..glow = 1
         ..bias = -6;
-      s.disc(14.5, 0, 0, spark * 2.2, _sparkGlow, edge: _sparkClear, sides: 6);
-      s.disc(14.5, 0, 0, spark, calm || tick.isEven ? _sparkYellow : _white, sides: 5);
+      s.disc(14.5, 0, 0, spark * 2.2 * actorScale, _sparkGlow, edge: _sparkClear, sides: 5);
+      s.disc(14.5, 0, 0, spark * actorScale, calm || tick.isEven ? _sparkYellow : _white, sides: 4);
       s
         ..glow = 0
         ..bias = 0;
@@ -503,8 +563,8 @@ class EnemyModels {
       // Bright sparks jump off its head, more wildly as the dash gets near.
       s.glow = 1;
       final hx = v.x, hy = v.y + offY;
-      for (var i = 0; i < 5; i++) {
-        final a = tick * 2.4 + i * 1.257 + math.sin(tick * 1.7 + i) * 0.6;
+      for (var i = 0; i < 4; i++) {
+        final a = tick * 2.4 + i * 1.571 + math.sin(tick * 1.7 + i) * 0.6;
         final el = 0.35 + 0.45 * math.sin(tick * 0.9 + i * 2.1);
         final near = v.radius * 0.6, far = v.radius + 8 + 14 * grow + 6 * math.sin(tick * 3.1 + i * 2);
         final cx = math.cos(a) * math.cos(el), cy = math.sin(a) * math.cos(el), cz = math.sin(el);
@@ -519,7 +579,7 @@ class EnemyModels {
           calm || (tick + i).isOdd ? _sparkYellow : _white,
         );
       }
-      s.disc(hx, hy, headZ, 18 + 12 * grow, _sparkGlow, edge: _sparkClear, sides: 8);
+      s.disc(hx, hy, headZ, 20 + 13 * grow, _sparkGlow, edge: _sparkClear, sides: 6);
       s.glow = 0;
     } else if (dash) {
       // A live wire: a bright streak, so the dash shows in the dark.

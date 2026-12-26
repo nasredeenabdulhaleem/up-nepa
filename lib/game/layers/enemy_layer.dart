@@ -6,6 +6,7 @@ import '../../render3d/lights.dart';
 import '../../render3d/scene3.dart';
 import '../../rules/enemy_rules.dart';
 import '../../rules/sim.dart';
+import '../actors/actor_math.dart';
 import '../actors/enemy_models.dart';
 import '../actors/enemy_vis.dart';
 import '../balance.dart' as b;
@@ -16,7 +17,10 @@ const Color _shadow = Color(0x30000010);
 const Color _shadowCore = Color(0x38000010);
 const Color _longShadow = Color(0x34000010);
 const Color _bigShadeRing = Color(0xFFC9B3FF);
-const Color _bigShadeRingBack = Color(0x40C9B3FF);
+const Color _bigShadeRingBack = Color(0x50C9B3FF);
+
+/// The Creeper's warning ring at nine strengths, made once.
+final List<Color> _creeperWarn = List.generate(9, (i) => Color.fromRGBO(255, 154, 61, 0.35 + 0.6 * i / 8));
 
 const Color _smoke = Color(0xFF2A1A55);
 const Color _wisp = Color(0xAA8F7BD0);
@@ -76,6 +80,13 @@ class EnemyLayer extends ViewLayer {
   double _rand(double spread) => (_random.nextDouble() - 0.5) * 2 * spread;
 
   @override
+  void event(SimEvent e, SimView v) {
+    // Anything still here when a night begins was taken away by the rules,
+    // not destroyed: no puffs for it, however late this frame comes.
+    if (e == SimEvent.nightStart) _tracker.clear();
+  }
+
+  @override
   void update(double dt, SimView v) {
     _view = v;
     _tracker.update(v.sim, dt, _onGone);
@@ -117,7 +128,7 @@ class EnemyLayer extends ViewLayer {
     if (e.puff > 0) return;
     if (e.flee > 0) {
       e.puff = 0.1;
-      fx.add(e.x, e.y, z + e.radius * 1.8, _rand(45), _rand(45), 80, _sweat, life: 0.4, size: 2.4, glow: 0.6);
+      fx.add(e.x, e.y, z + e.radius * 2.1, _rand(45), _rand(45), 80, _sweat, life: 0.4, size: 2.6, glow: 0.6);
       return;
     }
     switch (e.kind) {
@@ -160,7 +171,7 @@ class EnemyLayer extends ViewLayer {
     v.fx.add(
       e.x + _rand(e.radius * 0.6),
       e.y + _rand(e.radius * 0.6),
-      e.lift + e.radius * 2.3,
+      e.lift + e.radius * 2.3 * actorScale,
       _rand(16),
       _rand(16),
       70,
@@ -177,7 +188,7 @@ class EnemyLayer extends ViewLayer {
     final v = _view;
     if (v == null) return;
     final fx = v.fx;
-    final r = e.radius, z = e.lift + r;
+    final r = e.radius * actorScale, z = e.lift + r;
     switch (how) {
       case Gone.cleared:
         break;
@@ -283,14 +294,14 @@ class EnemyLayer extends ViewLayer {
       if (e.kind == EnemyKind.mosquito) {
         // Small and faint: it is up in the air.
         v.fill.color = _shadow;
-        canvas.drawCircle(at, 4.5, v.fill);
+        canvas.drawCircle(at, 5.5, v.fill);
         continue;
       }
-      final r = e.radius * e.grow * (e.kind == EnemyKind.creeper ? 1.25 : 0.95) * (1 - lift / 60);
+      final r = e.radius * actorScale * e.grow * (e.kind == EnemyKind.creeper ? 1.25 : 0.95) * (1 - lift / 60);
       if (night && e.inBeam && lift < 4) {
         final dx = e.x - sim.px, dy = e.y - sim.py;
         final d = math.max(1.0, math.sqrt(dx * dx + dy * dy));
-        final length = e.radius * (e.kind == EnemyKind.creeper ? 1.6 : 3.2);
+        final length = e.radius * actorScale * (e.kind == EnemyKind.creeper ? 1.6 : 3.2);
         v.stroke
           ..color = _longShadow
           ..strokeWidth = r * 1.5
@@ -302,15 +313,32 @@ class EnemyLayer extends ViewLayer {
       canvas.drawCircle(at, r, v.fill);
       v.fill.color = _shadowCore;
       canvas.drawCircle(at, r * 0.65, v.fill);
+    }
+  }
+
+  /// Marks on the ground that show in the dark too: the Big Shade's ring of
+  /// hit points, and the ring that closes on a Creeper about to rush.
+  @override
+  void groundGlow(Canvas canvas, SimView v) {
+    for (final e in _tracker.vis) {
+      if (!e.active || e.flee > 0 || e.lift > 30) continue;
       if (e.kind == EnemyKind.bigShade) {
-        // What is left of its hit points, as a ring round its feet.
-        final ring = Rect.fromCircle(center: at, radius: e.radius + 8);
+        final at = Offset(e.x, e.y + e.offY);
+        final radius = e.radius * actorScale + 7;
         v.stroke
           ..color = _bigShadeRingBack
-          ..strokeWidth = 3;
-        canvas.drawCircle(at, e.radius + 8, v.stroke);
+          ..strokeWidth = 3.5;
+        canvas.drawCircle(at, radius, v.stroke);
         v.stroke.color = _bigShadeRing;
+        final ring = Rect.fromCircle(center: at, radius: radius);
         canvas.drawArc(ring, -math.pi / 2, 2 * math.pi * e.hpShare, false, v.stroke);
+      } else if (e.kind == EnemyKind.creeper && e.state == EnemyRules.creeperTell) {
+        // Wide and faint at first, tight and bright when it goes.
+        final wind = 1 - (e.timer / b.creeperTellTime).clamp(0.0, 1.0);
+        v.stroke
+          ..color = _creeperWarn[(wind * 8).round()]
+          ..strokeWidth = 2.5 + 1.5 * wind;
+        canvas.drawCircle(Offset(e.x, e.y), e.radius * actorScale * (2.5 - 1.2 * wind), v.stroke);
       }
     }
   }
@@ -319,7 +347,9 @@ class EnemyLayer extends ViewLayer {
   void build(Scene3 s, SimView v) {
     _models
       ..time = v.time
-      ..calm = v.settings.calm;
+      ..calm = v.settings.calm
+      ..torchX = v.sim.px
+      ..torchY = v.sim.py;
     for (final e in _tracker.vis) {
       if (e.active) _models.draw(s, e);
     }

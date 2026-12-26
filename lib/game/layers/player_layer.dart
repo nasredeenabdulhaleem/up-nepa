@@ -4,6 +4,7 @@ import 'dart:ui';
 import '../../render3d/lights.dart';
 import '../../render3d/scene3.dart';
 import '../../rules/sim.dart';
+import '../actors/actor_math.dart';
 import '../actors/player_model.dart';
 import '../balance.dart' as b;
 import '../sim_view.dart';
@@ -64,7 +65,7 @@ class PlayerLayer extends ViewLayer {
     final sim = v.sim;
     if (sim.phase == Phase.ready) return;
     // Smaller while up in the air, wider once sitting on the ground.
-    final r = (13 - _model.air * 0.25 + 4 * _model.sit).clamp(6.0, 18.0);
+    final r = (13 - _model.air * 0.25 + 4 * _model.sit).clamp(6.0, 18.0) * actorScale;
     final at = Offset(sim.px + math.cos(_model.yaw) * 5 * _model.sit, sim.py + math.sin(_model.yaw) * 5 * _model.sit);
     v.fill.color = _shadow;
     canvas.drawCircle(at, r * 1.25, v.fill);

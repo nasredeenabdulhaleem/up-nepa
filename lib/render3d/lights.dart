@@ -12,7 +12,7 @@ import 'camera3.dart';
 ///  * [at] tells the 3D scene how lit a spot is, so models standing in a hole
 ///    are lit and models outside it are nearly black.
 class Lights {
-  static const int maxPoints = 48;
+  static const int maxPoints = 64;
 
   static const Color night = Color(0xFF0B1030);
 
@@ -40,11 +40,27 @@ class Lights {
     1,
     const [Color(0xD9000000), Color(0x00000000)],
   );
+
+  /// The beam along its length: nearly full to [beamHold], still [beamFar]
+  /// strong at [beamReach] of the way (the rules count the whole length, so
+  /// the light must not look shorter than it is), then a quick fall to the
+  /// tip.
+  static const double beamHold = 0.55, beamReach = 0.87, beamFar = 0.66;
   final Shader _beamShader = Gradient.radial(
     Offset.zero,
     1,
-    const [Color(0xFF000000), Color(0xE6000000), Color(0x00000000)],
-    const [0, 0.55, 1],
+    const [Color(0xFF000000), Color(0xE6000000), Color(0xA8000000), Color(0x00000000)],
+    const [0, beamHold, beamReach, 1],
+  );
+
+  /// The wave of light has a soft rim: full light up to [waveFull] of its
+  /// radius, none beyond [waveEnd] of it.
+  static const double waveFull = 0.9, waveEnd = 1.04;
+  final Shader _waveShader = Gradient.radial(
+    Offset.zero,
+    1,
+    const [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+    const [0, waveFull / waveEnd, 1],
   );
   Path _beamPath = Path();
   double _beamPathHalf = -1;
@@ -77,7 +93,7 @@ class Lights {
     _bSin = math.sin(aim);
   }
 
-  /// Everything inside this circle is fully lit.
+  /// Everything well inside this circle is fully lit; its rim is soft.
   void wave(double x, double y, double radius) {
     _waveOn = radius > 0;
     _wx = x;
@@ -91,7 +107,10 @@ class Lights {
     var rest = 1.0; // the share of darkness still left
     if (_waveOn) {
       final dx = x - _wx, dy = y - _wy;
-      if (dx * dx + dy * dy < _wr * _wr) return 1;
+      final d2 = dx * dx + dy * dy;
+      final full = _wr * waveFull, end = _wr * waveEnd;
+      if (d2 < full * full) return 1;
+      if (d2 < end * end) rest = (math.sqrt(d2) - full) / (end - full);
     }
     if (_beamOn) {
       final dx = x - _bx, dy = y - _by;
@@ -103,7 +122,7 @@ class Lights {
         final angle = math.atan2(across, along);
         if (angle < _bHalf) {
           final t = d / _bLen;
-          var a = t < 0.55 ? 1 - 0.1 * t / 0.55 : 0.9 * (1 - (t - 0.55) / 0.45);
+          var a = beamAlong(t);
           // Soften the edge of the cone a little.
           final edge = (_bHalf - angle) / 0.06;
           if (edge < 1) a *= edge;
@@ -117,9 +136,21 @@ class Lights {
       final d2 = dx * dx + dy * dy;
       if (d2 < r * r) {
         rest *= 1 - 0.85 * _p[i + 3] * (1 - math.sqrt(d2) / r);
+        // As good as fully lit: no need to ask the other lamps.
+        if (rest < 0.01) return 1;
       }
     }
     return 1 - rest;
+  }
+
+  /// How strong the beam is [t] of the way along it (0 at the torch, 1 at
+  /// the tip). The same curve as the stops of the beam's hole in the dark.
+  static double beamAlong(double t) {
+    if (t <= 0) return 1;
+    if (t < beamHold) return 1 - 0.1 * t / beamHold;
+    if (t < beamReach) return 0.9 - (0.9 - beamFar) * (t - beamHold) / (beamReach - beamHold);
+    if (t < 1) return beamFar * (1 - t) / (1 - beamReach);
+    return 0;
   }
 
   /// Draw the darkness over the ground. [screen] is the visible part of the
@@ -157,11 +188,16 @@ class Lights {
       canvas.drawCircle(Offset.zero, 1, _cut);
       canvas.restore();
     }
-    _cut.shader = null;
     _cut.color = const Color(0xFF000000);
     if (_waveOn) {
-      canvas.drawCircle(Offset(_wx, _wy), _wr, _cut);
+      _cut.shader = _waveShader;
+      canvas.save();
+      canvas.translate(_wx, _wy);
+      canvas.scale(_wr * waveEnd);
+      canvas.drawCircle(Offset.zero, 1, _cut);
+      canvas.restore();
     }
+    _cut.shader = null;
     extraCuts?.call(canvas);
     canvas.restore();
   }

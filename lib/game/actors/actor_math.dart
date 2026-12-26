@@ -8,6 +8,11 @@ import '../balance.dart' as b;
 /// Height of the compound wall (the same as the world layer draws).
 const double wallTop = 64;
 
+/// The player and the enemies are drawn this much bigger than the rules'
+/// numbers say, so that they read as little figures on a phone. Only the
+/// drawing grows: what counts as a hit is still the rules' own radius.
+const double actorScale = 1.2;
+
 /// Turn [from] towards [to] by at most [maxStep], the short way round.
 double turnToward(double from, double to, double maxStep) {
   var d = (to - from) % (2 * math.pi);

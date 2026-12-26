@@ -122,6 +122,12 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     cutPaint.shader = null;
   }
 
+  /// How much of the huge UP NEPA!'s screen shake is drawn.
+  static const double hugeShakeShare = 0.7;
+
+  /// The last part of the wave, in seconds, over which the night lifts.
+  static const double waveDawn = 0.3;
+
   /// How dark the night is right now, 0 to 1.
   double get dark {
     switch (sim.phase) {
@@ -133,6 +139,13 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
         return b.darkness * step / b.fadeSteps;
       case Phase.silence:
         return math.min(0.98, b.darkness + 0.04);
+      case Phase.wave:
+        // The wave only reaches so far: as it ends, the night beyond it lifts
+        // too, so nothing is left to pop into daylight when the light is on.
+        final left = (b.waveTime - sim.phaseTime) / waveDawn;
+        if (left >= 1) return b.darkness;
+        if (left <= 0) return 0;
+        return b.darkness * left * left * (3 - 2 * left);
       default:
         return b.darkness;
     }
@@ -140,7 +153,7 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
 
   /// How much of the mains light is on, 0 (night) to 1 (UP NEPA!). Bulbs,
   /// windows and street lamps follow this.
-  double get power => 1 - dark / b.darkness;
+  double get power => (1 - dark / b.darkness).clamp(0.0, 1.0);
 
   /// Make the picture jump towards the viewer and settle back: [amount] 1 is
   /// a big moment. Does nothing when the player asked for calm.
@@ -197,7 +210,10 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
     canvas.translate(_fitX, _fitY);
     canvas.scale(_fitScale);
 
-    final shake = settings.calm ? Offset.zero : game.shakeOffset;
+    var shake = settings.calm ? Offset.zero : game.shakeOffset;
+    // The shake of the huge UP NEPA! (after the boss) is a long, strong one:
+    // it is drawn a little smaller than the rules' number.
+    if (sim.hugeUpNepa && (sim.phase == Phase.wave || sim.phase == Phase.bright)) shake *= hugeShakeShare;
     cam
       ..shakeX = shake.dx
       ..shakeY = shake.dy

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import '../../render3d/lights.dart';
 import '../../render3d/scene3.dart';
 import '../../rules/sim.dart';
 import '../balance.dart' as b;
@@ -43,6 +44,20 @@ class ShotsFx {
   // Small flashes in the world: age (below 0 is free), x, y, kind.
   static const int _maxFlashes = 24;
   static const double _hitFlash = 0.16, _pickFlash = 0.26;
+
+  /// Where a bolt lands it leaves a pool of light on the ground for this
+  /// long (the white flash itself is over after [_hitFlash]).
+  static const double _hitGlow = 0.34;
+  static const double _hitPool = 78, _pickPool = 54;
+  final Paint _poolPaint = Paint()
+    ..blendMode = BlendMode.plus
+    ..shader = Gradient.radial(
+      Offset.zero,
+      1,
+      const [Color(0x70FFE2A0), Color(0x2CFFC860), Color(0x00FFB040)],
+      const [0, 0.45, 1],
+    );
+  static final List<Color> _poolFade = List.generate(17, (i) => Color.fromRGBO(255, 255, 255, i / 16));
   final Float32List _flashAge = Float32List(_maxFlashes)..fillRange(0, _maxFlashes, -1);
   final Float32List _flashX = Float32List(_maxFlashes), _flashY = Float32List(_maxFlashes);
   final Uint8List _flashKind = Uint8List(_maxFlashes);
@@ -76,7 +91,7 @@ class ShotsFx {
     for (var i = 0; i < _maxFlashes; i++) {
       if (_flashAge[i] < 0) continue;
       _flashAge[i] += dt;
-      if (_flashAge[i] >= (_flashKind[i] == 0 ? _hitFlash : _pickFlash)) _flashAge[i] = -1;
+      if (_flashAge[i] >= (_flashKind[i] == 0 ? _hitGlow : _pickFlash)) _flashAge[i] = -1;
     }
     for (var i = 0; i < _maxStreaks; i++) {
       if (_streakAge[i] < 0) continue;
@@ -144,10 +159,41 @@ class ShotsFx {
     _pickups = 0;
   }
 
+  /// How strong the pool of light of flash [i] is right now, 0 to 1.
+  double _pool(int i) {
+    final u = _flashAge[i] / (_flashKind[i] == 0 ? _hitGlow : _pickFlash);
+    return (1 - u) * (1 - u);
+  }
+
+  /// A bolt that lands (and a unit that is picked up) lights the ground and
+  /// whoever stands there for a moment.
+  void lights(Lights l, SimView v) {
+    if (v.dark <= 0) return;
+    final gentle = v.settings.calm ? 0.5 : 1.0;
+    for (var i = 0; i < _maxFlashes; i++) {
+      if (_flashAge[i] < 0) continue;
+      final hit = _flashKind[i] == 0;
+      l.point(_flashX[i], _flashY[i], hit ? _hitPool : _pickPool, (hit ? 0.8 : 0.5) * _pool(i) * gentle);
+    }
+  }
+
   /// Soft pools of light on the ground under sparks and units, so where
   /// they are is never in doubt.
   void groundGlow(Canvas canvas, SimView v) {
     final sim = v.sim;
+    if (v.dark > 0) {
+      // The warm stain of light where a bolt has just landed.
+      final gentle = v.settings.calm ? 0.5 : 1.0;
+      for (var i = 0; i < _maxFlashes; i++) {
+        if (_flashAge[i] < 0 || _flashKind[i] != 0) continue;
+        _poolPaint.color = _poolFade[(_pool(i) * gentle * 16).round()];
+        canvas.save();
+        canvas.translate(_flashX[i], _flashY[i]);
+        canvas.scale(_hitPool * 0.8);
+        canvas.drawCircle(Offset.zero, 1, _poolPaint);
+        canvas.restore();
+      }
+    }
     for (final p in sim.sparks) {
       if (!p.active) continue;
       // A faint pool and a clear ring: exactly where it is on the ground.
@@ -303,6 +349,7 @@ class ShotsFx {
       if (age < 0) continue;
       final hit = _flashKind[i] == 0;
       final u = age / (hit ? _hitFlash : _pickFlash);
+      if (u >= 1) continue;
       final z = hit ? boltHeight : unitHeight;
       cam.project(_flashX[i], _flashY[i], z);
       final unit = cam.scaleAt(_flashX[i], _flashY[i], z);
