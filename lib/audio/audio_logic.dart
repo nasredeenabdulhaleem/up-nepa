@@ -65,10 +65,23 @@ class Shuffle {
 class MusicDirector {
   final List<double> target = List.filled(Loop.values.length, 0);
 
+  /// The last night of the story; after its boss comes overtime.
+  static const int storyNights = 5;
+
+  /// The overtime night by which the music has given all it has.
+  static const int hottestNight = 11;
+
   /// How far the night has built up, 0 to 1. Each night starts a little
-  /// higher than the one before, and filling the meter does the rest.
+  /// higher than the one before, and filling the meter does the rest. The
+  /// steps are small enough that every night up to the boss starts with
+  /// more than the last, and overtime nights start with everything in.
   static double intensity(int night, double meter) =>
-      (0.22 * (night - 1) + 0.55 * meter.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+      (math.min(0.13 * (night - 1), 0.8) + 0.5 * meter.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+
+  /// How far into overtime the run is, 0 (the story nights) to 1
+  /// ([hottestNight] and after). Overtime keeps turning the music up: the
+  /// boss's tense layer creeps in under the guitar and the crickets go.
+  static double heat(int night) => _ramp(night.toDouble(), storyNights.toDouble(), hottestNight.toDouble());
 
   static double _ramp(double x, double from, double to) => ((x - from) / (to - from)).clamp(0.0, 1.0);
 
@@ -102,7 +115,12 @@ class MusicDirector {
           target[Loop.perc.index] = _ramp(i, 0.10, 0.28);
           target[Loop.bass.index] = _ramp(i, 0.30, 0.48);
           target[Loop.guitar.index] = _ramp(i, 0.55, 0.78);
-          target[Loop.crickets.index] = 0.8 - 0.4 * i;
+          final h = heat(night);
+          // Overtime: the tense layer comes in, more each night, and swells
+          // with the meter like everything else.
+          target[Loop.boss.index] = h * (0.3 + 0.35 * meter.clamp(0.0, 1.0));
+          target[Loop.bed.index] -= 0.15 * h;
+          target[Loop.crickets.index] = (0.8 - 0.4 * i) * (1 - 0.8 * h);
         }
         target[Loop.hum.index] = generator ? 1 : 0;
         target[Loop.mosquito.index] = math.min(1, mosquitoes / 4);

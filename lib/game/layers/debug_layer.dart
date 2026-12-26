@@ -123,8 +123,12 @@ class DebugLayer extends ViewLayer {
   /// Over the "NIGHT n" text in the HUD, so the display opens mid-run.
   static const Rect hudArea = Rect.fromLTRB(200, 8, 340, 44);
 
-  /// The pause button, between the hearts and the night number.
+  /// The pause button as drawn, between the hearts and the night number.
   static const Rect pauseArea = Rect.fromLTRB(112, 8, 148, 44);
+
+  /// Where a press counts as the pause button: a good deal bigger than the
+  /// drawing, so a thumb in a hurry finds it.
+  static const Rect pauseHit = Rect.fromLTRB(100, 0, 160, 56);
 
   static const Rect panel = Rect.fromLTRB(0, b.debugPanelTop, b.worldWidth, b.worldHeight);
   static const double buttonHeight = 44;
@@ -215,22 +219,30 @@ class DebugLayer extends ViewLayer {
   // ── Taps ──────────────────────────────────────────────────────────────────
 
   @override
-  bool tap(SimView v, double x, double y) => tapAt(v.sim, x, y, v.game.togglePause);
+  bool tap(SimView v, double x, double y) => tapAt(v.sim, x, y, v.game.togglePause, act: v.game.debugAct);
 
-  /// The tap handling, apart from the game so it can be tested.
-  bool tapAt(GameSim sim, double x, double y, void Function() togglePause) {
+  /// The tap handling, apart from the game so it can be tested. A button
+  /// that changes the rules does so through [act], so the game can pass on
+  /// what it sets off; without [act] the change is simply made.
+  bool tapAt(
+    GameSim sim,
+    double x,
+    double y,
+    void Function() togglePause, {
+    void Function(void Function() action)? act,
+  }) {
     final at = Offset(x, y);
     if (panelShowing(sim) && panel.contains(at)) {
       for (final button in _buttons) {
         if (button.rect.contains(at)) {
-          _press(button.action, sim);
+          _press(button.action, sim, act ?? _atOnce);
           break;
         }
       }
       // The panel's background swallows taps too, so they do not move the player.
       return true;
     }
-    if (_playing(sim) && pauseArea.contains(at)) {
+    if (_playing(sim) && pauseHit.contains(at)) {
       _pausePressed = 0;
       togglePause();
       return true;
@@ -247,23 +259,27 @@ class DebugLayer extends ViewLayer {
     return false;
   }
 
-  void _press(_Action action, GameSim sim) {
+  static void _atOnce(void Function() action) => action();
+
+  void _press(_Action action, GameSim sim, void Function(void Function() action) act) {
     switch (action) {
       case _Action.nightDown:
         changeNight(-1);
       case _Action.nightUp:
         changeNight(1);
       case _Action.go:
-        sim.debugSkipToNight(chosenNight);
+        act(() => sim.debugSkipToNight(chosenNight));
       case _Action.boss:
-        sim.debugSkipToNight(b.debugBossNight);
-        sim.fillMeter();
+        act(() {
+          sim.debugSkipToNight(b.debugBossNight);
+          sim.fillMeter();
+        });
       case _Action.upNepa:
-        sim.debugUpNepa();
+        act(sim.debugUpNepa);
       case _Action.god:
-        sim.invincible = !sim.invincible;
+        act(() => sim.invincible = !sim.invincible);
       case _Action.heart:
-        sim.heal(1);
+        act(() => sim.heal(1));
       case _Action.hide:
         on = false;
     }
@@ -358,5 +374,9 @@ class DebugLayer extends ViewLayer {
 
   /// Fair warning for whoever changes the layout: the pause button and the
   /// secret tap area must never overlap.
-  static bool get layoutIsSound => !pauseArea.overlaps(hudArea) && math.min(pauseArea.width, pauseArea.height) >= 36;
+  static bool get layoutIsSound =>
+      !pauseHit.overlaps(hudArea) &&
+      pauseHit.contains(pauseArea.topLeft) &&
+      pauseHit.contains(pauseArea.bottomRight) &&
+      math.min(pauseHit.width, pauseHit.height) >= 56;
 }

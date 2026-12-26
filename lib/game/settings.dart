@@ -41,16 +41,20 @@ class Settings {
   void save() {
     final s = _store;
     if (s == null) return;
+    // A write can fail at once or later (storage full, or taken away while
+    // the page is open); neither may reach the game.
     try {
-      s.setBool('music', music);
-      s.setBool('sound', sound);
-      s.setBool('vibration', vibration);
-      s.setBool('calm', calm);
-      s.setInt('best', best);
-      s.setInt('bestNights', bestNights);
-      s.setBool('taught', taught);
+      _quiet(s.setBool('music', music));
+      _quiet(s.setBool('sound', sound));
+      _quiet(s.setBool('vibration', vibration));
+      _quiet(s.setBool('calm', calm));
+      _quiet(s.setInt('best', best));
+      _quiet(s.setInt('bestNights', bestNights));
+      _quiet(s.setBool('taught', taught));
     } catch (_) {}
   }
+
+  static void _quiet(Future<bool> write) => write.catchError((Object _) => false);
 
   /// Record a finished run. Returns true if it is a new best score.
   bool record(int score, int nights) {

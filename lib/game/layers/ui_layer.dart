@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/painting.dart';
 
 import '../../render3d/lights.dart';
+import '../../render3d/scene3.dart';
 import '../../rules/sim.dart';
 import '../balance.dart' as b;
 import '../platform.dart';
@@ -12,6 +13,7 @@ import '../sim_view.dart';
 import '../ui/kit.dart';
 import '../ui/layout.dart';
 import '../ui/share.dart';
+import '../ui/start_life.dart';
 import '../ui/teaching.dart';
 import '../ui/title.dart';
 import '../up_nepa_game.dart';
@@ -98,6 +100,16 @@ class UiLayer extends ViewLayer {
   /// The start screen camera wanders this far from its place, in world units.
   static const double _driftX = 16, _driftY = 10;
 
+  /// Where the camera looks during play.
+  static const double _camX = 270, _camY = 540;
+
+  /// How fast the camera drifts out on the start screen and comes home when
+  /// a run starts, per second (home within about a third of a second).
+  static const double _driftOut = 1.2, _driftHome = 14;
+
+  /// Seconds the start screen's light takes to die when a run starts.
+  static const double _lifeFade = 0.5;
+
   /// Seconds the score takes to count up on the results screen, after a beat.
   static const double _countDelay = 0.35, _countTime = 1.0;
 
@@ -107,19 +119,39 @@ class UiLayer extends ViewLayer {
   static const Color _sheet = Color(0xC40B1030);
 
   // ── Paints and shapes, built once ─────────────────────────────────────────
-  final Paint _veil = Paint()
-    ..shader = ui.Gradient.linear(
-      Offset.zero,
+  final Paint _veil = Paint();
+  double _veilTop = double.nan;
+
+  /// The HUD's veil for a screen whose visible top is at [top] (0, or less
+  /// on a long phone). Over the HUD it is always the same; above the design
+  /// box it thins out towards the top of the screen, so a long phone shows
+  /// the street there and not a flat dark band.
+  static ui.Shader veilShader(double top) {
+    if (top > -1) {
+      return ui.Gradient.linear(
+        Offset.zero,
+        const Offset(0, _veilBottom),
+        const [Color(0xF20B1030), Color(0xCC0B1030), Color(0x000B1030)],
+        const [0, 0.64, 1],
+      );
+    }
+    final span = _veilBottom - top;
+    return ui.Gradient.linear(
+      Offset(0, top),
       const Offset(0, _veilBottom),
-      const [Color(0xF20B1030), Color(0xCC0B1030), Color(0x000B1030)],
-      const [0, 0.64, 1],
+      const [Color(0x590B1030), Color(0xF20B1030), Color(0xCC0B1030), Color(0x000B1030)],
+      [0, -top / span, (0.64 * _veilBottom - top) / span, 1],
     );
+  }
+
+  /// A light shade behind the words of the start screen. The yard must show
+  /// through it: this is the first thing a player sees.
   final Paint _startShade = Paint()
     ..shader = ui.Gradient.linear(
       Offset.zero,
       const Offset(0, b.worldHeight),
-      const [Color(0xC20B1030), Color(0x330B1030), Color(0x000B1030), Color(0xD90B1030)],
-      const [0, 0.42, 0.62, 0.88],
+      const [Color(0x800B1030), Color(0x1F0B1030), Color(0x000B1030), Color(0x000B1030), Color(0x990B1030)],
+      const [0, 0.3, 0.46, 0.8, 0.97],
     );
   final Paint _fill = Paint();
   final Paint _line = Paint()
@@ -201,6 +233,7 @@ class UiLayer extends ViewLayer {
   final UiButton _done = UiButton(UiLayout.done);
   final UiButton _again = UiButton(UiLayout.playAgain, radius: 30, depth: 10);
   final UiButton _share = UiButton(UiLayout.share, look: ButtonLook.blue, radius: 20);
+  final UiButton _overGear = UiButton(UiLayout.resultsGear, look: ButtonLook.blue, radius: 20);
   final Panel _pauseCard = Panel(UiLayout.pauseCard);
   final Panel _settingsCard = Panel(UiLayout.settingsCard);
   final Panel _resultsCard = Panel(UiLayout.resultsCard);
@@ -226,6 +259,7 @@ class UiLayer extends ViewLayer {
   static const List<double> _starY = [-34, -46, 36, 28, -74, -80];
 
   final TitleLogo _logo = TitleLogo();
+  final StartLife _life = StartLife();
 
   // ── State ─────────────────────────────────────────────────────────────────
   /// The first-run teaching.
@@ -235,6 +269,9 @@ class UiLayer extends ViewLayer {
   bool settingsOpen = false;
   bool _settingsFromPause = false;
 
+  /// The screen the panel was opened over, when not the pause screen.
+  Phase _settingsOver = Phase.ready;
+
   /// Does the sharing; a test can put its own in.
   Future<ShareOutcome> Function(String text) sharer = shareOrCopy;
 
@@ -243,7 +280,12 @@ class UiLayer extends ViewLayer {
   bool newBest = false;
 
   double _readyTime = 0;
-  bool _drifting = false;
+
+  /// How far the camera has wandered from its place, 0 (home) to 1.
+  double _drift = 0;
+
+  /// How much of the start screen's light and life is there, 0 to 1.
+  double _lifeAmount = 1;
 
   // HUD.
   int _nightSeen = -1, _heartsSeen = 0, _meterSeen = -1, _targetSeen = -1, _scoreSeen = 0;
@@ -284,8 +326,10 @@ class UiLayer extends ViewLayer {
     switch (e) {
       case SimEvent.gameOver:
         _prevBest = settings.best;
-        newBest = sim.score > _prevBest;
-        settings.record(sim.score, sim.nightsSurvived);
+        // A run the debug display helped along is shown, but never kept.
+        final honest = !v.game.debugTouched;
+        newBest = honest && sim.score > _prevBest;
+        if (honest) settings.record(sim.score, sim.nightsSurvived);
         _countShown = -1;
         _noteLeft = 0;
         _disarmShare();
@@ -342,15 +386,16 @@ class UiLayer extends ViewLayer {
     // Buttons report a press a moment after it lands, so the press shows.
     if (_play.update(dt) && sim.phase == Phase.ready && !settingsOpen) game.requestStart();
     if (_gear.update(dt) && sim.phase == Phase.ready) openSettings(v);
+    if (_overGear.update(dt) && sim.phase == Phase.gameOver) openSettings(v);
     if (_carryOn.update(dt) && paused && !settingsOpen) game.togglePause();
     if (_pauseSettings.update(dt) && paused) openSettings(v);
     if (_done.update(dt)) settingsOpen = false;
-    if (_again.update(dt) && sim.phase == Phase.gameOver) game.requestStart();
+    if (_again.update(dt) && sim.phase == Phase.gameOver && !settingsOpen) game.requestStart();
     _share.update(dt);
 
     // The panel closes by itself if the screen under it has gone (a key
     // started the run, or carried on from the pause).
-    if (settingsOpen && (_settingsFromPause ? !paused : sim.phase != Phase.ready)) settingsOpen = false;
+    if (settingsOpen && (_settingsFromPause ? !paused : sim.phase != _settingsOver)) settingsOpen = false;
     if (settingsOpen) {
       final s = v.settings;
       _switches[0].update(dt, s.music);
@@ -359,19 +404,16 @@ class UiLayer extends ViewLayer {
       _switches[3].update(dt, s.calm);
     }
 
-    if (sim.phase == Phase.ready) {
+    final ready = sim.phase == Phase.ready;
+    if (ready) {
       _readyTime += dt;
-      // The camera wanders a little while nothing is at stake.
-      if (!v.settings.calm) {
-        _drifting = true;
-        v.cam
-          ..targetX = _cx + _driftX * math.sin(v.time * 0.21)
-          ..targetY = 540 + _driftY * math.sin(v.time * 0.16 + 1);
-      }
+      _lifeAmount = 1;
     } else {
       _readyTime = 0;
-      _settleCamera(v);
+      // The start screen's light dies away quickly as the run begins.
+      _lifeAmount = math.max(0, _lifeAmount - dt / _lifeFade);
     }
+    _moveCamera(dt, v, wander: ready && !v.settings.calm);
     if (sim.phase != Phase.gameOver) {
       _disarmShare();
     } else if (_noteLeft > 0) {
@@ -382,21 +424,53 @@ class UiLayer extends ViewLayer {
     if (!paused) _updateWords(dt, v);
   }
 
-  /// Put the camera back exactly where play expects it.
-  void _settleCamera(SimView v) {
-    if (!_drifting) return;
-    _drifting = false;
+  /// The camera wanders a little while nothing is at stake, and glides home
+  /// (quickly, but never in one jump) when a run starts.
+  void _moveCamera(double dt, SimView v, {required bool wander}) {
+    if (!wander && _drift == 0) return;
+    final rate = wander ? _driftOut : _driftHome;
+    _drift += ((wander ? 1 : 0) - _drift) * (1 - math.exp(-dt * rate));
+    if (!wander && _drift < 0.01) _drift = 0;
     v.cam
-      ..targetX = 270
-      ..targetY = 540
-      ..update();
+      ..targetX = _camX + _drift * _driftX * math.sin(v.time * 0.21)
+      ..targetY = _camY + _drift * _driftY * math.sin(v.time * 0.16 + 1);
   }
+
+  // ── The start screen's light and life ─────────────────────────────────────
+
+  double _bulbShare(SimView v) => TitleLogo.bulbLit(_readyTime, calm: v.settings.calm) ? 1 : 0;
+
+  double _lettersShare(SimView v) => TitleLogo.lettersLit(_readyTime, calm: v.settings.calm);
+
+  /// True while the yard still has the start screen's light on it: on the
+  /// start screen, and for a moment after as it fades.
+  bool _lifeOn(SimView v) => _lifeAmount > 0 && (v.sim.phase == Phase.ready || v.sim.phase == Phase.dark);
 
   @override
   void lights(Lights l, SimView v) {
-    // A run can start between this frame's update and its picture; the
-    // camera must be home before anything of that run is drawn.
-    if (v.sim.phase != Phase.ready) _settleCamera(v);
+    if (!_lifeOn(v)) return;
+    final ready = v.sim.phase == Phase.ready;
+    // Once the run is on, the title is gone and only the fading light is left.
+    _life.lights(
+      l,
+      ready ? _bulbShare(v) : 1,
+      ready ? _lettersShare(v) : 1,
+      v.time,
+      _lifeAmount,
+      calm: v.settings.calm,
+    );
+  }
+
+  @override
+  void groundGlow(Canvas canvas, SimView v) {
+    if (!_lifeOn(v)) return;
+    final ready = v.sim.phase == Phase.ready;
+    _life.groundGlow(canvas, ready ? _bulbShare(v) : 1, ready ? _lettersShare(v) : 1, _lifeAmount);
+  }
+
+  @override
+  void build(Scene3 s, SimView v) {
+    if (_lifeOn(v)) _life.build(s, v.time, _lifeAmount);
   }
 
   void _updateHud(double dt, SimView v) {
@@ -474,6 +548,7 @@ class UiLayer extends ViewLayer {
   void openSettings(SimView v) {
     settingsOpen = true;
     _settingsFromPause = _isPaused(v);
+    _settingsOver = v.sim.phase;
     final s = v.settings;
     _switches[0].snap(s.music);
     _switches[1].snap(s.sound);
@@ -501,36 +576,42 @@ class UiLayer extends ViewLayer {
     }
     switch (sim.phase) {
       case Phase.ready:
-        if (_gear.hit(x, y)) {
+        // The gear is small and sits where "tap anywhere to play" is all
+        // around it, so a near miss still counts as the gear.
+        if (UiLayout.gear.inflate(UiLayout.gearReach).contains(Offset(x, y))) {
           _gear.press();
+          // Sound may only begin inside a press. It is switched on first, or
+          // this very click would be the one sound nobody hears.
+          v.game.audio.unlock();
           v.game.audio.click();
           return true;
         }
         if (_play.hit(x, y)) {
           _play.press();
-          v.game.audio.click();
-          // Sound may only begin inside a press, so it is switched on now;
-          // the run starts when the button has had time to go down.
+          // The run starts when the button has had time to go down.
           v.game.audio.unlock();
+          v.game.audio.click();
           return true;
         }
         // A tap anywhere else starts the run too: the game does that.
         return false;
       case Phase.gameOver:
-        // For a moment after the fall nothing can be pressed, so a thumb
-        // that was steering does not share or restart by accident.
+        // The results stay until Play Again is pressed (or Space or Enter):
+        // a tap that misses a button does nothing. For a moment after the
+        // fall nothing at all can be pressed, so a thumb that was steering
+        // does not share or restart by accident.
         if (sim.phaseTime <= b.gameOverLock) return true;
         if (UiLayout.share.inflate(10).contains(Offset(x, y))) {
           _armShare(v);
           v.game.audio.click();
-          return true;
-        }
-        if (_again.hit(x, y)) {
+        } else if (_again.hit(x, y)) {
           _again.press();
           v.game.audio.click();
-          return true;
+        } else if (UiLayout.resultsGear.inflate(8).contains(Offset(x, y))) {
+          _overGear.press();
+          v.game.audio.click();
         }
-        return false;
+        return true;
       default:
         return false;
     }
@@ -630,7 +711,12 @@ class UiLayer extends ViewLayer {
     if (sim.phase == Phase.ready) return;
     // A soft veil from the top, so the yard shows through and the numbers
     // still read over a lit floor.
-    canvas.drawRect(Rect.fromLTRB(v.screen.left, v.screen.top, v.screen.right, _veilBottom), _veil);
+    final top = math.min(0.0, v.screen.top);
+    if (top != _veilTop) {
+      _veilTop = top;
+      _veil.shader = veilShader(top);
+    }
+    canvas.drawRect(Rect.fromLTRB(v.screen.left, top, v.screen.right, _veilBottom), _veil);
 
     for (var i = 0; i < b.playerHearts; i++) {
       _drawHeart(canvas, v, i);
@@ -763,12 +849,24 @@ class UiLayer extends ViewLayer {
     drawIcon(canvas, boltPath, boltX, ty, 8, boltX < fillRight ? const Color(0xFF3A2606) : warmYellow);
 
     if (_meterShown > 0.004 && _meterShown < 0.996) {
-      // A spark rides the end of the fill.
-      final twinkle = 4 + 1.5 * math.sin(v.time * 12) + 4 * thrill;
-      drawIcon(canvas, starPath, fillRight, ty, twinkle, cream, squashX: 0.8, turn: v.time * 2);
+      // A spark rides the end of the fill. It shrinks to nothing while it
+      // passes under the count, so the numbers can always be read.
+      final clear = sparkClear(fillRight, boltX - 10, tx + _unitsLight.width / 2 + 2);
+      final twinkle = (4 + 1.5 * math.sin(v.time * 12) + 4 * thrill) * clear;
+      if (twinkle > 0.5) drawIcon(canvas, starPath, fillRight, ty, twinkle, cream, squashX: 0.8, turn: v.time * 2);
     }
     canvas.restore();
   }
+
+  /// How much of the meter's spark shows (0 to 1) when it is at [x] and the
+  /// units count covers [left] to [right]: none over the words, growing back
+  /// over the [_sparkEase] units either side.
+  static double sparkClear(double x, double left, double right) {
+    final out = x < left ? left - x : (x > right ? x - right : 0.0);
+    return out >= _sparkEase ? 1 : out / _sparkEase;
+  }
+
+  static const double _sparkEase = 14;
 
   // ── Words in play ─────────────────────────────────────────────────────────
 
@@ -835,6 +933,10 @@ class UiLayer extends ViewLayer {
       }
     } else if (sim.phase == Phase.gameOver) {
       _drawGameOver(canvas, v);
+      if (settingsOpen) {
+        _fill.color = _sheet;
+        canvas.drawRect(v.screen, _fill);
+      }
     }
     if (settingsOpen) _drawSettings(canvas);
   }
@@ -865,6 +967,7 @@ class UiLayer extends ViewLayer {
     final s = v.settings;
     canvas.drawRect(v.screen, _startShade);
     _logo.draw(canvas, t, v.time, v.screen.top, calm: s.calm);
+    if (TitleLogo.bulbLit(t, calm: s.calm)) _life.moths(canvas, _logo.bulbAtX, _logo.bulbAtY, v.time, 1);
 
     final words = popIn((t - TitleLogo.settled + 0.5) / 0.3);
     if (words > 0.02) _tagline.drawScaled(canvas, _cx, 408, words);
@@ -1044,6 +1147,10 @@ class UiLayer extends ViewLayer {
       _shareIcon(canvas, _share.centreX - _shareWord.width / 2 - 14, _share.centreY);
       _shareWord.draw(canvas, _share.centreX + 16, _share.centreY);
     }
+    canvas.restore();
+    canvas.save();
+    _button(canvas, _overGear, ready);
+    drawIcon(canvas, gearPath, _overGear.centreX, _overGear.centreY, 19, cream, outline: 0);
     canvas.restore();
   }
 

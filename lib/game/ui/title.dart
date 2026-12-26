@@ -165,6 +165,21 @@ class TitleLogo {
   /// When letter [i] (0 is the U) starts to come on.
   static double letterStart(int i) => _firstOn + i * _gap;
 
+  /// Whether the hanging bulb is lit at [t].
+  static bool bulbLit(double t, {required bool calm}) => lit(t, _bulbOn, calm: calm);
+
+  /// The share of the letters that are lit at [t], 0 to 1.
+  static double lettersLit(double t, {required bool calm}) {
+    var n = 0;
+    for (var i = 0; i < 7; i++) {
+      if (lit(t, letterStart(i), calm: calm)) n++;
+    }
+    return n / 7;
+  }
+
+  /// Where the bulb was last drawn (it sways).
+  double bulbAtX = _bulbX, bulbAtY = _bulbY;
+
   /// When the whole logo is lit and still.
   static double get settled => letterStart(6) + 0.8;
 
@@ -189,6 +204,8 @@ class TitleLogo {
     final sway = 0.06 * math.sin(clock * 1.3);
     final length = _bulbY - top;
     final bx = _bulbX + math.sin(sway) * length * 0.25, by = _bulbY;
+    bulbAtX = bx;
+    bulbAtY = by;
     if (bulbLit) {
       _disc(canvas, bx, by + 8, 150);
       _disc(canvas, bx, by + 8, 60);
