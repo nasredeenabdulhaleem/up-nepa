@@ -89,14 +89,18 @@ enum _Action { nightDown, nightUp, go, boss, upNepa, god, heart, hide }
 class _Button {
   _Button(this.action, this.label, double left, double top, double width)
     : rect = Rect.fromLTWH(left, top, width, DebugLayer.buttonHeight) {
-    shape = RRect.fromRectAndRadius(rect, const Radius.circular(8));
-    centre = Vector2(rect.center.dx, rect.center.dy);
+    shape = RRect.fromRectAndRadius(
+      Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom - 4),
+      const Radius.circular(10),
+    );
+    under = RRect.fromRectAndRadius(rect, const Radius.circular(10));
+    centre = Vector2(rect.center.dx, rect.center.dy - 2);
   }
 
   final _Action action;
   String label;
   final Rect rect;
-  late final RRect shape;
+  late final RRect shape, under;
   late final Vector2 centre;
 }
 
@@ -138,20 +142,38 @@ class DebugLayer extends ViewLayer {
   ];
 
   final TextPaint _text = TextPaint(
-    style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 13, fontWeight: FontWeight.w500),
+    style: const TextStyle(fontFamily: gameFont, color: Color(0xFFFFFFFF), fontSize: 13.5),
   );
   final TextPaint _buttonText = TextPaint(
-    style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 16, fontWeight: FontWeight.w800),
+    style: const TextStyle(fontFamily: gameFont, color: Color(0xFFFFFFFF), fontSize: 17),
   );
   final Vector2 _line1 = Vector2(10, b.debugPanelTop + 5);
   final Vector2 _line2 = Vector2(10, b.debugPanelTop + 22);
   final Vector2 _line3 = Vector2(10, b.debugPanelTop + 39);
   final Vector2 _nightPos = Vector2(100, _row1 + buttonHeight / 2);
-  final RRect _pauseShape = RRect.fromRectAndRadius(pauseArea.deflate(3), const Radius.circular(7));
+  // The pause button: a small chunky key, in the style of the menus.
+  final RRect _pauseEdge = RRect.fromRectAndRadius(pauseArea, const Radius.circular(11));
+  final RRect _pauseUnder = RRect.fromRectAndRadius(pauseArea.deflate(2.5), const Radius.circular(9));
+  final RRect _pauseFace = RRect.fromRectAndRadius(
+    Rect.fromLTRB(pauseArea.left + 2.5, pauseArea.top + 2.5, pauseArea.right - 2.5, pauseArea.bottom - 6.5),
+    const Radius.circular(9),
+  );
+  final RRect _pauseShine = RRect.fromRectAndRadius(
+    Rect.fromLTRB(pauseArea.left + 5.5, pauseArea.top + 5, pauseArea.right - 5.5, pauseArea.top + 14),
+    const Radius.circular(5),
+  );
+  static final RRect _barLeft = RRect.fromRectAndRadius(
+    Rect.fromLTWH(pauseArea.center.dx - 7.5, pauseArea.center.dy - 9.5, 5.5, 15),
+    const Radius.circular(2),
+  );
+  static final RRect _barRight = _barLeft.shift(const Offset(9.5, 0));
+
+  /// Seconds since the pause button was last pressed, for its pressed look.
+  double _pausePressed = 9;
   final Path _playIcon = Path()
-    ..moveTo(pauseArea.center.dx - 6, pauseArea.center.dy - 8)
-    ..lineTo(pauseArea.center.dx + 8, pauseArea.center.dy)
-    ..lineTo(pauseArea.center.dx - 6, pauseArea.center.dy + 8)
+    ..moveTo(pauseArea.center.dx - 5, pauseArea.center.dy - 10)
+    ..lineTo(pauseArea.center.dx + 8, pauseArea.center.dy - 2)
+    ..lineTo(pauseArea.center.dx - 5, pauseArea.center.dy + 6)
     ..close();
 
   String _s1 = '', _s2 = '', _s3 = '', _nightLabel = '1';
@@ -179,6 +201,7 @@ class DebugLayer extends ViewLayer {
   void advance(double dt) {
     // Called once per rendered frame, even while the run is paused.
     _clock += dt;
+    _pausePressed += dt;
     frames.add(dt);
     if (on) _textAge += dt;
   }
@@ -208,6 +231,7 @@ class DebugLayer extends ViewLayer {
       return true;
     }
     if (_playing(sim) && pauseArea.contains(at)) {
+      _pausePressed = 0;
       togglePause();
       return true;
     }
@@ -251,18 +275,26 @@ class DebugLayer extends ViewLayer {
   @override
   void hud(Canvas canvas, SimView v) {
     if (!_playing(v.sim)) return;
-    v.stroke
-      ..color = const Color(0x59B8C0FF)
-      ..strokeWidth = 1.5;
-    canvas.drawRRect(_pauseShape, v.stroke);
-    v.fill.color = paleBlue;
+    v.fill.color = inkBlue;
+    canvas.drawRRect(_pauseEdge, v.fill);
+    v.fill.color = panelDeep;
+    canvas.drawRRect(_pauseUnder, v.fill);
+    // The face sinks for a moment when pressed.
+    final sink = _pausePressed < 0.14 ? 3.0 : 0.0;
+    canvas.save();
+    canvas.translate(0, sink);
+    v.fill.color = panelLight;
+    canvas.drawRRect(_pauseFace, v.fill);
+    v.fill.color = const Color(0xFF4254B0);
+    canvas.drawRRect(_pauseShine, v.fill);
+    v.fill.color = cream;
     if (v.game.runPaused) {
       canvas.drawPath(_playIcon, v.fill);
     } else {
-      final c = pauseArea.center;
-      canvas.drawRect(Rect.fromLTWH(c.dx - 7, c.dy - 8, 5, 16), v.fill);
-      canvas.drawRect(Rect.fromLTWH(c.dx + 2, c.dy - 8, 5, 16), v.fill);
+      canvas.drawRRect(_barLeft, v.fill);
+      canvas.drawRRect(_barRight, v.fill);
     }
+    canvas.restore();
   }
 
   @override
@@ -281,20 +313,20 @@ class DebugLayer extends ViewLayer {
       _textAge = 0;
       _writeText(sim);
     }
-    v.fill.color = const Color(0xC8000000);
+    v.fill.color = const Color(0xE6060920);
     canvas.drawRect(panel, v.fill);
+    v.fill.color = const Color(0xFF34449A);
+    canvas.drawRect(Rect.fromLTWH(panel.left, panel.top, panel.width, 2), v.fill);
     _text.render(canvas, _s1, _line1);
     _text.render(canvas, _s2, _line2);
     _text.render(canvas, _s3, _line3);
     _buttonText.render(canvas, _nightLabel, _nightPos, anchor: Anchor.center);
-    v.stroke
-      ..color = paleBlue
-      ..strokeWidth = 1.5;
     for (final button in _buttons) {
       final lit = button.action == _Action.god && sim.invincible;
-      v.fill.color = lit ? const Color(0xFF2E7D4F) : const Color(0xFF2A3166);
+      v.fill.color = lit ? const Color(0xFF1B5235) : panelDeep;
+      canvas.drawRRect(button.under, v.fill);
+      v.fill.color = lit ? const Color(0xFF2E7D4F) : panelLight;
       canvas.drawRRect(button.shape, v.fill);
-      canvas.drawRRect(button.shape, v.stroke);
       _buttonText.render(canvas, button.label, button.centre, anchor: Anchor.center);
     }
   }
