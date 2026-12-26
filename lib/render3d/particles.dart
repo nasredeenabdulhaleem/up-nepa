@@ -15,6 +15,7 @@ class Particles {
   final Float32List _life = Float32List(max), _span = Float32List(max);
   final Float32List _size = Float32List(max), _gravity = Float32List(max), _drag = Float32List(max);
   final Float32List _glow = Float32List(max);
+  final Float32List _spin = Float32List(max);
   final Int32List _color = Int32List(max);
   int _next = 0;
   final math.Random _random = math.Random(7);
@@ -35,7 +36,8 @@ class Particles {
 
   /// One bit at (x, y, z) moving at (vx, vy, vz). [glow] 1 shines in the
   /// dark, 0 is lit like any model. [gravity] pulls down (negative floats
-  /// up); [drag] slows it (per second).
+  /// up); [drag] slows it (per second). With [spin] (turns of a flip per
+  /// second, roughly) the bit is a little square that tumbles like confetti.
   void add(
     double x,
     double y,
@@ -49,6 +51,7 @@ class Particles {
     double gravity = 300,
     double drag = 1.5,
     double glow = 1,
+    double spin = 0,
   }) {
     final i = _next;
     _next = (_next + 1) % max;
@@ -63,6 +66,7 @@ class Particles {
     _gravity[i] = gravity;
     _drag[i] = drag;
     _glow[i] = glow;
+    _spin[i] = spin;
     _color[i] = color.toARGB32();
   }
 
@@ -82,6 +86,7 @@ class Particles {
     double drag = 1.5,
     double glow = 1,
     double spread = 0,
+    double spin = 0,
   }) {
     for (var n = 0; n < count; n++) {
       final a = _random.nextDouble() * math.pi * 2;
@@ -100,6 +105,7 @@ class Particles {
         gravity: gravity,
         drag: drag,
         glow: glow,
+        spin: spin,
       );
     }
   }
@@ -132,7 +138,14 @@ class Particles {
       s.glow = _glow[i];
       // Shrink and fade over the last half of its life.
       s.alpha = share < 0.5 ? share * 2 : 1;
-      s.disc(_x[i], _y[i], _z[i], _size[i] * (0.5 + 0.5 * share), Color(_color[i]), sides: 6);
+      final spin = _spin[i];
+      if (spin != 0) {
+        // Confetti: a square seen more or less edge on as it tumbles.
+        final flip = math.cos(spin * life * 6.3 + i).abs();
+        s.disc(_x[i], _y[i], _z[i], _size[i], Color(_color[i]), sides: 4, squash: 0.18 + 0.82 * flip);
+      } else {
+        s.disc(_x[i], _y[i], _z[i], _size[i] * (0.5 + 0.5 * share), Color(_color[i]), sides: 6);
+      }
     }
     s.resetMaterial();
   }
