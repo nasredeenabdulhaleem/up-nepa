@@ -4,14 +4,52 @@ import 'dart:ui';
 import '../../render3d/lights.dart';
 import '../../render3d/scene3.dart';
 import '../../rules/sim.dart';
+import '../actors/player_model.dart';
 import '../balance.dart' as b;
 import '../sim_view.dart';
 import 'view_layer.dart';
 
 /// The player and the torch.
 class PlayerLayer extends ViewLayer {
-  static const Color _body = Color(0xFF3DDC97);
-  static const Color _skin = Color(0xFF8A5A3A);
+  static const Color _shadow = Color(0x34000010);
+  static const Color _shadowCore = Color(0x40000010);
+  static const Color _dust = Color(0xFF9AA3C7);
+
+  final PlayerModel _model = PlayerModel();
+
+  @override
+  void update(double dt, SimView v) {
+    final sim = v.sim;
+    _model.update(dt, sim);
+    if (_model.footfall && _model.run > 0.6 && sim.phase != Phase.ready) {
+      // A little dust at each running step.
+      v.fx.add(
+        sim.px - _model.vx * 0.03,
+        sim.py - _model.vy * 0.03,
+        1.5,
+        -_model.vx * 0.12,
+        -_model.vy * 0.12,
+        22,
+        _dust,
+        life: 0.3,
+        size: 3,
+        gravity: -10,
+        drag: 3,
+        glow: 0,
+      );
+    }
+  }
+
+  @override
+  void event(SimEvent e, SimView v) {
+    switch (e) {
+      case SimEvent.shoot:
+        _model.shot();
+      case SimEvent.playerHit:
+        _model.hit();
+      default:
+    }
+  }
 
   @override
   void lights(Lights l, SimView v) {
@@ -25,27 +63,18 @@ class PlayerLayer extends ViewLayer {
   void ground(Canvas canvas, SimView v) {
     final sim = v.sim;
     if (sim.phase == Phase.ready) return;
-    v.fill.color = const Color(0x55000010);
-    canvas.drawOval(Rect.fromCenter(center: Offset(sim.px, sim.py), width: 30, height: 22), v.fill);
+    // Smaller while up in the air, wider once sitting on the ground.
+    final r = (13 - _model.air * 0.25 + 4 * _model.sit).clamp(6.0, 18.0);
+    final at = Offset(sim.px + math.cos(_model.yaw) * 5 * _model.sit, sim.py + math.sin(_model.yaw) * 5 * _model.sit);
+    v.fill.color = _shadow;
+    canvas.drawCircle(at, r * 1.25, v.fill);
+    v.fill.color = _shadowCore;
+    canvas.drawCircle(at, r * 0.85, v.fill);
   }
 
   @override
   void build(Scene3 s, SimView v) {
-    final sim = v.sim;
-    if (sim.phase == Phase.ready) return;
-    // Blink while safe after a hit.
-    if (sim.safety > 0 && (v.time * 12).floor().isOdd) return;
-    s.push();
-    s.translate(sim.px, sim.py, 0);
-    s.rotateZ(sim.aim);
-    s.lightFixed(math.max(0.55, v.lightList.at(sim.px, sim.py)));
-    s.cyl(0, 0, 0, 10, 12, 26, _body, sides: 8);
-    s.ball(0, 0, 36, 10, 10, 10, _skin);
-    // The torch, held out in front.
-    s.box(14, 6, 22, 14, 5, 5, const Color(0xFF30344F));
-    s.glow = 1;
-    s.box(22, 6, 22, 2, 6, 6, warmYellow);
-    s.pop();
-    s.resetMaterial();
+    if (v.sim.phase == Phase.ready) return;
+    _model.draw(s, v.sim, v.time, calm: v.settings.calm);
   }
 }
