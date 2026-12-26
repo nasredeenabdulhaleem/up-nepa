@@ -12,6 +12,10 @@ abstract final class UiLayout {
   static const Rect play = Rect.fromLTWH(110, 700, 320, 100);
   static const Rect gear = Rect.fromLTWH(464, 18, 60, 60);
 
+  /// A press this close to the small gear still counts as the gear, not as
+  /// "tap anywhere to play".
+  static const double gearReach = 20;
+
   // ── Pause screen ──────────────────────────────────────────────────────────
   static const Rect pauseCard = Rect.fromLTWH(60, 262, 420, 400);
   static const Rect carryOn = Rect.fromLTWH(100, 386, 340, 100);
@@ -29,5 +33,8 @@ abstract final class UiLayout {
   // ── Game over ─────────────────────────────────────────────────────────────
   static const Rect resultsCard = Rect.fromLTWH(50, 190, 440, 416);
   static const Rect playAgain = Rect.fromLTWH(90, 654, 360, 100);
-  static const Rect share = Rect.fromLTWH(150, 796, 240, 68);
+  static const Rect share = Rect.fromLTWH(106, 796, 240, 68);
+
+  /// The way to the settings after a run, beside Share.
+  static const Rect resultsGear = Rect.fromLTWH(366, 796, 68, 68);
 }

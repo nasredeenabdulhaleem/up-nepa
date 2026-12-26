@@ -78,8 +78,10 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   double _stickX = 0, _stickY = 0;
   double? _touchAim;
 
-  // Mouse and keyboard.
-  Offset? _mouseWorld;
+  // Mouse and keyboard. The mouse is remembered as a place on the screen;
+  // the ground under it is worked out afresh at every step, so the aim stays
+  // true when the camera or the player moves and the mouse does not.
+  Offset? _mouseAt;
   bool _startRequested = false;
   final Set<LogicalKeyboardKey> _keys = {};
 
@@ -93,9 +95,12 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     settings.load().then((_) => audio.refresh()).catchError((Object _) {});
     audio.load().catchError((Object _) {});
     if (autoplay && (warp != 0 || startNight > 0)) {
+      // These change the rules outside a step, so what they set off is
+      // passed on by hand (a step begins by forgetting old events).
       sim.startRun();
-      if (startNight > 0) sim.debugSkipToNight(startNight);
-      if (startBoss) sim.fillMeter();
+      _passOn(0);
+      if (startNight > 0) debugAct(() => sim.debugSkipToNight(startNight));
+      if (startBoss) debugAct(sim.fillMeter);
       // Play ahead, drawing nothing, so a still picture can be taken of any
       // moment. The view is updated too, so its animations are under way.
       var frame = 0;
@@ -109,10 +114,36 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   /// One fixed step of the rules, with everything that follows from it.
   void _step() {
     _fillInput();
+    final idle = sim.phase == Phase.ready || sim.phase == Phase.gameOver;
     sim.step(b.fixedStep, _input);
     _startRequested = false;
     pendingPick = null;
-    for (final event in sim.events) {
+    // A new run is an honest one, unless a debug switch is still on.
+    if (idle && sim.phase == Phase.dark) debugTouched = sim.invincible;
+    _passOn(0);
+  }
+
+  /// True when the debug display (or a debug start-up option) has changed
+  /// the rules during this run. Such a run is never kept as a best score.
+  bool debugTouched = false;
+
+  /// Let a debug action change the rules between two steps. Whatever it sets
+  /// off is passed on at once, because the next step forgets it: without
+  /// this, a skipped night had no banner and a boss beaten by the debug
+  /// display vanished without its ending.
+  void debugAct(void Function() action) {
+    final from = sim.events.length;
+    action();
+    _passOn(from);
+    debugTouched = true;
+  }
+
+  /// Tell the picture and the sound about the rules' events from number
+  /// [from] on.
+  void _passOn(int from) {
+    final events = sim.events;
+    for (var i = from; i < events.length; i++) {
+      final event = events[i];
       switch (event) {
         case SimEvent.upNepa:
           if (sim.hugeUpNepa) {
@@ -173,9 +204,10 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     if (_keys.contains(LogicalKeyboardKey.keyW) || _keys.contains(LogicalKeyboardKey.arrowUp)) my -= 1;
     if (_keys.contains(LogicalKeyboardKey.keyS) || _keys.contains(LogicalKeyboardKey.arrowDown)) my += 1;
     double? aim = _touchAim;
-    final mouse = _mouseWorld;
+    final mouse = _mouseAt;
     if (aim == null && mouse != null) {
-      aim = math.atan2(mouse.dy - sim.py, mouse.dx - sim.px);
+      final ground = view.groundAt(mouse);
+      aim = math.atan2(ground.dy - sim.py, ground.dx - sim.px);
     }
     _input
       ..moveX = mx
@@ -193,18 +225,17 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
     for (final l in view.layers.reversed) {
       if (l.tap(view, w.dx, w.dy)) return;
     }
-    // The tap that carries on from a pause can go straight into a drag: the
-    // thumb does not have to lift and press again.
-    if (runPaused) _setPaused(false);
+    // (While the run is paused the pause screen takes every tap, so from
+    // here on the game is either running or waiting to start.)
     if (sim.phase == Phase.ready || sim.phase == Phase.gameOver) {
       requestStart();
     }
     if (e.kind == PointerDeviceKind.mouse) {
-      _mouseWorld = view.groundAt(e.localPosition);
+      _mouseAt = e.localPosition;
       return;
     }
     // A finger on the screen switches off mouse aim.
-    _mouseWorld = null;
+    _mouseAt = null;
     if (_movePointer == null) {
       _movePointer = e.pointer;
       _moveStart = e.localPosition;
@@ -217,7 +248,7 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
 
   void pointerMove(PointerEvent e) {
     if (e.kind == PointerDeviceKind.mouse) {
-      _mouseWorld = view.groundAt(e.localPosition);
+      _mouseAt = e.localPosition;
       return;
     }
     if (e.pointer == _movePointer) {
@@ -236,6 +267,9 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
   }
 
   void pointerUp(PointerEvent e) {
+    // Some browsers (Safari on a phone) only let sound begin when a press
+    // ends, not when it lands.
+    audio.wake();
     if (e.pointer == _movePointer) {
       _movePointer = null;
       _stickX = _stickY = 0;

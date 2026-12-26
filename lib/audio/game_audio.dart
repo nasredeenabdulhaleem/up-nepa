@@ -61,6 +61,10 @@ class GameAudio {
   double _bossFellAt = double.negativeInfinity;
   double _nightStartedAt = double.negativeInfinity;
 
+  /// When the game-over tune last began, and how long it can ring.
+  double _tuneAt = double.negativeInfinity;
+  static const double _tuneTime = 4;
+
   final List<bool> _running = List.filled(Loop.values.length, false);
 
   /// True when the loop should next start from its beginning.
@@ -85,6 +89,15 @@ class GameAudio {
       _guard(_backend.unlock);
     }
     // Start the loops inside the press itself: some browsers insist.
+    _apply();
+  }
+
+  /// Called when a press ends. Some browsers (Safari on a phone) only let
+  /// sound begin then, so if it was switched on as the press landed and did
+  /// not take, it is asked for again. Does nothing before [unlock].
+  void wake() {
+    if (!_unlocked || _dead || _hidden) return;
+    _guard(_backend.unlock);
     _apply();
   }
 
@@ -142,6 +155,7 @@ class GameAudio {
       case SimEvent.nightStart:
         if (sim.night <= 1) _startRun();
       case SimEvent.gameOver:
+        _tuneAt = _clock;
         _play(Sfx.gameOver);
         _buzz(Buzz.long);
       case SimEvent.batteryPickup:
@@ -259,6 +273,11 @@ class GameAudio {
     _hush = false;
     _bossFell = false;
     _duck.clear();
+    // A quick restart must not have the last run's game-over tune ringing
+    // over it. (Later than that there is nothing left to cut, and the click
+    // of the button that started this run is long over either way.)
+    if (_clock - _tuneAt < _tuneTime) _guard(_backend.stopShots);
+    _tuneAt = double.negativeInfinity;
     if (_running[Loop.bed.index] && _clock - _nightStartedAt > 1) {
       _nightStartedAt = _clock;
       _guard(() => _backend.run(Loop.night, on: true, restart: true));

@@ -5,11 +5,21 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:up_nepa/game/balance.dart' as b;
 import 'package:up_nepa/game/layers/debug_layer.dart';
+import 'package:up_nepa/game/layers/view_layer.dart';
+import 'package:up_nepa/game/sim_view.dart';
 import 'package:up_nepa/game/up_nepa_game.dart';
 import 'package:up_nepa/main.dart';
 import 'package:up_nepa/rules/sim.dart';
 
 const dt = 1 / 60;
+
+/// A layer that writes down every event it is told about.
+class _Seen extends ViewLayer {
+  final List<SimEvent> events = [];
+
+  @override
+  void event(SimEvent e, SimView v) => events.add(e);
+}
 
 void main() {
   group('tap counter', () {
@@ -195,6 +205,51 @@ void main() {
       expect(pauses, 1);
     });
 
+    test('the pause button takes a press well outside its drawing', () {
+      final sim = GameSim(seed: 1)..startRun();
+      final l = DebugLayer();
+      expect(DebugLayer.pauseHit, const Rect.fromLTRB(100, 0, 160, 56));
+      for (final at in const [Offset(102, 2), Offset(158, 54), Offset(104, 50), Offset(130, 26)]) {
+        expect(l.tapAt(sim, at.dx, at.dy, pause), isTrue, reason: '$at');
+      }
+      expect(pauses, 4);
+      // Just outside it is not the button: the thumb may start a drag there.
+      for (final at in const [Offset(98, 26), Offset(162, 26), Offset(130, 58)]) {
+        expect(l.tapAt(sim, at.dx, at.dy, pause), isFalse, reason: '$at');
+      }
+      expect(pauses, 4);
+    });
+
+    test('buttons that change the rules go through the game; the others do not', () {
+      final sim = GameSim(seed: 1)..startRun();
+      final l = DebugLayer()..toggle();
+      var acts = 0;
+      void act(void Function() action) {
+        acts++;
+        action();
+      }
+
+      const top = b.debugPanelTop + 58 + 10, bottom = top + 50;
+      l.tapAt(sim, 40, top, pause, act: act); // N-
+      l.tapAt(sim, 160, top, pause, act: act); // N+
+      expect(acts, 0);
+      l.tapAt(sim, 232, top, pause, act: act); // GO
+      expect(acts, 1);
+      expect(sim.night, 2);
+      l.tapAt(sim, 90, bottom, pause, act: act); // GOD
+      expect(acts, 2);
+      expect(sim.invincible, isTrue);
+      l.tapAt(sim, 260, bottom, pause, act: act); // +HEART
+      expect(acts, 3);
+      l.tapAt(sim, 440, top, pause, act: act); // UP NEPA
+      expect(acts, 4);
+      l.tapAt(sim, 310, top, pause, act: act); // BOSS
+      expect(acts, 5);
+      expect(sim.night, b.debugBossNight);
+      l.tapAt(sim, 440, bottom, pause, act: act); // HIDE
+      expect(acts, 5);
+    });
+
     test('the night chooser stays inside 1 to 30', () {
       final l = DebugLayer();
       l.changeNight(-1);
@@ -330,6 +385,79 @@ void main() {
       game.sim.startRun();
       expect(press(LogicalKeyboardKey.digit1, PhysicalKeyboardKey.digit1), KeyEventResult.handled);
       expect(game.pendingPick, isNull);
+    });
+
+    test('what a debug action sets off reaches the picture, though no step was taken', () {
+      final game = UpNepaGame();
+      game.view.game = game;
+      final seen = _Seen();
+      game.view.layers.add(seen);
+      final sim = game.sim;
+      game.debugAct(() => sim.debugSkipToNight(3));
+      expect(seen.events.where((e) => e == SimEvent.nightStart), isNotEmpty, reason: 'the night banner');
+      expect(game.debugTouched, isTrue);
+
+      // Events of the last step are not told twice.
+      sim.step(dt, SimInput());
+      final old = sim.events.length;
+      seen.events.clear();
+      game.debugAct(() => sim.heal(1));
+      expect(seen.events.length, sim.events.length - old);
+
+      // The boss beaten by the display gets its ending.
+      game.debugAct(() {
+        sim.debugSkipToNight(b.debugBossNight);
+        sim.fillMeter();
+      });
+      for (var i = 0; i < 60 * 30 && sim.bossRules.boss == null; i++) {
+        game.update(dt);
+      }
+      expect(sim.bossRules.boss, isNotNull);
+      for (var i = 0; i < 60 * 8 && sim.phase != Phase.dark; i++) {
+        game.update(dt);
+      }
+      seen.events.clear();
+      game.debugAct(sim.debugUpNepa);
+      expect(seen.events, contains(SimEvent.bossDefeated));
+    });
+
+    test('a run the debug display touched is not kept as a best; the next honest one is', () {
+      final game = UpNepaGame();
+      game.view.game = game;
+      final sim = game.sim;
+
+      void playAndFall(int score) {
+        game.requestStart();
+        for (var i = 0; i < 60 * 2 && sim.phase != Phase.dark; i++) {
+          sim.phaseTime += 1; // past the lock of the results screen
+          game.update(dt);
+        }
+        expect(sim.phase, Phase.dark);
+        if (score < 0) game.debugAct(() => sim.debugSkipToNight(9));
+        sim
+          ..score = score.abs()
+          ..hearts = 1
+          ..safety = 0;
+        final shade = sim.spawnShade()!
+          ..x = sim.px
+          ..y = sim.py;
+        for (var i = 0; i < 60 * 3 && sim.phase != Phase.gameOver; i++) {
+          shade
+            ..x = sim.px
+            ..y = sim.py;
+          game.update(dt);
+        }
+        expect(sim.phase, Phase.gameOver);
+      }
+
+      playAndFall(-900);
+      expect(game.debugTouched, isTrue);
+      expect(game.settings.best, 0);
+      expect(game.settings.bestNights, 0, reason: 'the skipped nights were not survived');
+
+      playAndFall(70);
+      expect(game.debugTouched, isFalse);
+      expect(game.settings.best, 70);
     });
 
     test('the debug layer is the last layer and can be reached', () {

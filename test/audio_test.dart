@@ -15,6 +15,7 @@ class FakeBackend extends AudioBackend {
   final Map<Loop, double> volumes = {};
   final List<Buzz> buzzes = [];
   bool unlocked = false;
+  int unlocks = 0;
 
   List<String> shots([String? name]) =>
       [for (final l in log) if (l.startsWith('play ') && (name == null || l.startsWith('play $name'))) l];
@@ -23,7 +24,10 @@ class FakeBackend extends AudioBackend {
   Future<void> load() async {}
 
   @override
-  void unlock() => unlocked = true;
+  void unlock() {
+    unlocked = true;
+    unlocks++;
+  }
 
   @override
   void play(Sfx sound, int file, double volume, double rate) {
@@ -156,12 +160,50 @@ void main() {
 
     test('later nights start fuller, and every layer is in by a full meter on night 3', () {
       expect(MusicDirector.intensity(2, 0.3), greaterThan(MusicDirector.intensity(1, 0.3)));
-      expect(aim(Phase.dark, night: 3)[Loop.perc.index], 1);
+      expect(aim(Phase.dark, night: 3)[Loop.perc.index], greaterThan(0.8));
       final full = aim(Phase.dark, night: 3, meter: 1);
       for (final l in [Loop.bed, Loop.perc, Loop.bass, Loop.guitar]) {
         expect(full[l.index], greaterThan(0.7), reason: l.name);
       }
       expect(MusicDirector.intensity(99, 5), 1);
+    });
+
+    /// How much music there is: every layer but the bed (which makes room).
+    double fullness(List<double> t) =>
+        t[Loop.perc.index] + t[Loop.bass.index] + t[Loop.guitar.index] + t[Loop.boss.index];
+
+    test('the music keeps growing: every night to the boss, and on through overtime', () {
+      for (final meter in [0.0, 0.5]) {
+        var before = fullness(aim(Phase.dark, night: 1, meter: meter));
+        for (var night = 2; night <= MusicDirector.hottestNight; night++) {
+          final now = fullness(aim(Phase.dark, night: night, meter: meter));
+          expect(now, greaterThan(before + 0.02), reason: 'night $night, meter $meter');
+          before = now;
+        }
+      }
+      // After that it holds; it never falls back.
+      expect(
+        fullness(aim(Phase.dark, night: 40, meter: 0.5)),
+        closeTo(fullness(aim(Phase.dark, night: MusicDirector.hottestNight, meter: 0.5)), 1e-9),
+      );
+    });
+
+    test('the tense layer stays out of the story nights and creeps into overtime', () {
+      for (var night = 1; night <= MusicDirector.storyNights; night++) {
+        expect(aim(Phase.dark, night: night, meter: 1)[Loop.boss.index], 0, reason: 'night $night');
+      }
+      final early = aim(Phase.dark, night: MusicDirector.storyNights + 1, meter: 1);
+      final late = aim(Phase.dark, night: 30, meter: 1);
+      expect(early[Loop.boss.index], inExclusiveRange(0, 0.2));
+      expect(late[Loop.boss.index], inInclusiveRange(0.5, 0.7), reason: 'under the guitar, never over it');
+      expect(late[Loop.guitar.index], 1);
+      expect(late[Loop.crickets.index], lessThan(early[Loop.crickets.index]));
+      expect(late[Loop.bed.index], greaterThan(0.4));
+      // Within one overtime night the meter still swells it.
+      expect(
+        aim(Phase.dark, night: 9, meter: 1)[Loop.boss.index],
+        greaterThan(aim(Phase.dark, night: 9)[Loop.boss.index]),
+      );
     });
 
     test('the boss swaps the guitar for the tense layer', () {
@@ -411,6 +453,53 @@ void main() {
       sim.startRun();
       audio.event(SimEvent.nightStart, sim);
       expect(fake.log, contains('run bed+perc+bass+guitar+boss on restart'));
+    });
+
+    test('a quick restart cuts the game-over tune; a slow one has nothing to cut', () {
+      start();
+      frames(120);
+      sim.phase = Phase.gameOver;
+      audio.event(SimEvent.gameOver, sim);
+      frames(60);
+      fake.log.clear();
+      sim.startRun();
+      audio.event(SimEvent.nightStart, sim);
+      expect(fake.log, contains('stopShots'));
+
+      frames(120);
+      sim.phase = Phase.gameOver;
+      audio.event(SimEvent.gameOver, sim);
+      frames(60 * 6);
+      fake.log.clear();
+      sim.startRun();
+      audio.event(SimEvent.nightStart, sim);
+      expect(fake.log, isNot(contains('stopShots')));
+      // Nor does a later night of the same run cut anything.
+      sim.night = 2;
+      audio.event(SimEvent.nightStart, sim);
+      expect(fake.log, isNot(contains('stopShots')));
+    });
+
+    test('the end of a press asks for sound again, but only once sound is allowed', () {
+      audio.wake();
+      expect(fake.unlocks, 0);
+      expect(fake.log, isEmpty);
+      audio.unlock();
+      expect(fake.unlocks, 1);
+      audio.wake();
+      expect(fake.unlocks, 2);
+      // Hidden, it stays asleep.
+      audio.refresh(hidden: true);
+      audio.wake();
+      expect(fake.unlocks, 2);
+    });
+
+    test('a click is heard as soon as sound is allowed, not before', () {
+      audio.click();
+      expect(fake.shots('click'), isEmpty);
+      audio.unlock();
+      audio.click();
+      expect(fake.shots('click'), hasLength(1));
     });
 
     test('every event can be played without trouble', () {
