@@ -11,6 +11,7 @@ import '../rules/bot.dart';
 import '../rules/sim.dart';
 import 'balance.dart' as b;
 import 'layers/debug_layer.dart';
+import 'layers/ui_layer.dart';
 import 'settings.dart';
 import 'sim_view.dart';
 
@@ -279,6 +280,12 @@ class UpNepaGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent) {
+      // With the settings panel open, keys only close it.
+      final ui = view.layers.whereType<UiLayer>().first;
+      if (ui.settingsOpen) {
+        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.enter) ui.settingsOpen = false;
+        return KeyEventResult.handled;
+      }
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyP) {
         togglePause();
       } else if (key == LogicalKeyboardKey.backquote) {

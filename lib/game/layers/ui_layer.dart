@@ -492,8 +492,10 @@ class UiLayer extends ViewLayer {
       // The pause screen stands alone: only its buttons do anything.
       if (_carryOn.hit(x, y)) {
         _carryOn.press();
+        v.game.audio.click();
       } else if (_pauseSettings.hit(x, y)) {
         _pauseSettings.press();
+        v.game.audio.click();
       }
       return true;
     }
@@ -501,10 +503,12 @@ class UiLayer extends ViewLayer {
       case Phase.ready:
         if (_gear.hit(x, y)) {
           _gear.press();
+          v.game.audio.click();
           return true;
         }
         if (_play.hit(x, y)) {
           _play.press();
+          v.game.audio.click();
           // Sound may only begin inside a press, so it is switched on now;
           // the run starts when the button has had time to go down.
           v.game.audio.unlock();
@@ -518,10 +522,12 @@ class UiLayer extends ViewLayer {
         if (sim.phaseTime <= b.gameOverLock) return true;
         if (UiLayout.share.inflate(10).contains(Offset(x, y))) {
           _armShare(v);
+          v.game.audio.click();
           return true;
         }
         if (_again.hit(x, y)) {
           _again.press();
+          v.game.audio.click();
           return true;
         }
         return false;
@@ -533,6 +539,7 @@ class UiLayer extends ViewLayer {
   void _tapSettings(SimView v, double x, double y) {
     if (_done.hit(x, y)) {
       _done.press();
+      v.game.audio.click();
       return;
     }
     final s = v.settings;
@@ -552,6 +559,7 @@ class UiLayer extends ViewLayer {
       // Kept and heard at once.
       s.save();
       v.game.audio.refresh();
+      v.game.audio.click();
       return;
     }
   }

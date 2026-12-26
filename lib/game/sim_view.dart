@@ -173,6 +173,9 @@ class SimView extends Component with HasGameReference<UpNepaGame> {
 
   @override
   void update(double dt) {
+    // A long frame (a hidden tab coming back) must not fling animations
+    // ahead of the rules, which drop the same gap.
+    if (dt > 0.1) dt = 0.1;
     time += dt;
     punch = math.max(0, punch - dt * 2.2);
     fx.update(dt);
